@@ -1,0 +1,16 @@
+import { z } from "zod";
+
+const envSchema = z.object({
+  NEXT_PUBLIC_APP_URL: z.string().url().default("http://localhost:3000"),
+});
+
+const parsedEnv = envSchema.safeParse(process.env);
+
+if (!parsedEnv.success) {
+  const issues = parsedEnv.error.issues
+    .map(({ path, message }) => `${path.join(".")}: ${message}`)
+    .join("; ");
+  throw new Error(`Invalid environment configuration: ${issues}`);
+}
+
+export const env = parsedEnv.data;
