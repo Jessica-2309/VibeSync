@@ -1,7 +1,7 @@
 import { getDatabaseClient } from "@/lib/db";
 import type { DatabaseHealth } from "@/types/database";
 
-export async function checkDatabaseHealth(): Promise<DatabaseHealth> {
+export async function inspectDatabaseHealth(): Promise<DatabaseHealth> {
   const [result] = await getDatabaseClient().$queryRaw<
     { databaseName: string; pgvectorVersion: string | null }[]
   >`
@@ -18,7 +18,11 @@ export async function checkDatabaseHealth(): Promise<DatabaseHealth> {
     throw new Error("Database health query returned no result.");
   }
 
-  const { databaseName, pgvectorVersion } = result;
+  return result;
+}
+
+export async function checkDatabaseHealth(): Promise<DatabaseHealth> {
+  const { databaseName, pgvectorVersion } = await inspectDatabaseHealth();
   if (!pgvectorVersion) {
     throw new Error("The pgvector extension is not installed in this database.");
   }

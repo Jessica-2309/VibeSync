@@ -1,24 +1,21 @@
-import { NextResponse } from "next/server";
 import { z } from "zod";
+import { ApiError, handleApiRequest } from "@/lib/api/handler";
 import { getTrackById } from "@/services/track-service";
 
-const idSchema = z.string().uuid();
+type RouteContext = { params: Promise<{ id: string }> };
 
-export async function GET(
-  _request: Request,
-  { params }: { params: Promise<{ id: string }> },
-) {
-  const { id } = await params;
-  const parsedId = idSchema.safeParse(id);
+export async function GET(request: Request, { params }: RouteContext) {
+  return handleApiRequest(request, async () => {
+    const { id } = await params;
+    const parsedId = z.string().uuid().safeParse(id);
+    if (!parsedId.success) {
+      throw new ApiError(400, "INVALID_ID", "Track id must be a UUID.");
+    }
 
-  if (!parsedId.success) {
-    return NextResponse.json({ error: "Invalid track id." }, { status: 400 });
-  }
-
-  const track = await getTrackById(parsedId.data);
-  if (!track) {
-    return NextResponse.json({ error: "Track not found." }, { status: 404 });
-  }
-
-  return NextResponse.json(track);
+    const track = await getTrackById(parsedId.data);
+    if (!track) {
+      throw new ApiError(404, "NOT_FOUND", "Track not found.");
+    }
+    return { data: track };
+  });
 }

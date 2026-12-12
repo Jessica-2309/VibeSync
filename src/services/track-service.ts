@@ -3,7 +3,9 @@ import {
   createTrack as createTrackRecord,
   findNearestTracks,
   findTrackById,
+  listTracks as listTrackRecords,
   setTrackEmbedding,
+  type TrackListOptions,
 } from "@/repositories/track-repository";
 import { getEmbeddingService } from "@/services/embeddings/embedding-service-factory";
 import type { SimilarTrack } from "@/types/track";
@@ -15,6 +17,12 @@ export function createTrack(data: Prisma.TrackCreateInput): Promise<Track> {
 
 export function getTrackById(id: string) {
   return findTrackById(id);
+}
+
+export function getTracks(
+  options: TrackListOptions,
+) {
+  return listTrackRecords(options);
 }
 
 export function updateTrackEmbedding(
@@ -35,11 +43,12 @@ export async function searchTracksByVector(
 export async function searchTracksByText(
   text: string,
   limit = 20,
+  options?: { signal?: AbortSignal },
 ): Promise<{
   tracks: SimilarTrack[];
   model: string;
   semantic: boolean;
 }> {
-  const query = await getEmbeddingService().embedQuery(text);
+  const query = await getEmbeddingService().embedQuery(text, options);
   return searchTracksByVector(query, limit);
 }

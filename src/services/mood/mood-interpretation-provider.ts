@@ -4,5 +4,8 @@ export type MoodInterpretationProviderKind = "llm" | "deterministic";
 
 export interface MoodInterpretationProvider {
   readonly kind: MoodInterpretationProviderKind;
-  interpret(description: string): Promise<MoodProfile>;
+  interpret(
+    description: string,
+    options?: { signal?: AbortSignal },
+  ): Promise<MoodProfile>;
 }

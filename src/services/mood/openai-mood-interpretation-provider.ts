@@ -22,7 +22,10 @@ export class OpenAIMoodInterpretationProvider
     this.client = new OpenAI({ apiKey });
   }
 
-  async interpret(description: string): Promise<MoodProfile> {
+  async interpret(
+    description: string,
+    options?: { signal?: AbortSignal },
+  ): Promise<MoodProfile> {
     const response = await this.client.responses.parse({
       model: this.model,
       instructions: MOOD_INTERPRETATION_INSTRUCTIONS,
@@ -32,7 +35,7 @@ export class OpenAIMoodInterpretationProvider
       },
       reasoning: { effort: "none" },
       max_output_tokens: 512,
-    });
+    }, { signal: options?.signal });
 
     if (!response.output_parsed) {
       throw new Error("OpenAI returned no structured mood profile.");

@@ -1,4 +1,4 @@
 export type DatabaseHealth = {
   databaseName: string;
-  pgvectorVersion: string;
+  pgvectorVersion: string | null;
 };

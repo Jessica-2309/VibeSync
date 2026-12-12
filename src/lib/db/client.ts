@@ -6,9 +6,16 @@ const globalForPrisma = globalThis as typeof globalThis & {
   prisma?: PrismaClient;
 };
 
+export class DatabaseConfigurationError extends Error {
+  constructor() {
+    super("DATABASE_URL must be set before accessing the database.");
+    this.name = "DatabaseConfigurationError";
+  }
+}
+
 export function getDatabaseClient(): PrismaClient {
   if (!env.DATABASE_URL) {
-    throw new Error("DATABASE_URL must be set before accessing the database.");
+    throw new DatabaseConfigurationError();
   }
 
   if (!globalForPrisma.prisma) {

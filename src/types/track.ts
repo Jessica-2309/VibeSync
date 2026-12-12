@@ -8,8 +8,17 @@ export type SimilarTrack = Pick<
   | "album"
   | "genre"
   | "duration"
+  | "moodTags"
+  | "energyLevel"
+  | "valence"
+  | "danceability"
+  | "acousticness"
+  | "instrumentalness"
+  | "tempo"
+  | "popularity"
   | "externalUrl"
   | "artworkUrl"
+  | "previewUrl"
 > & {
   similarity: number;
 };
