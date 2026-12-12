@@ -74,3 +74,28 @@ The track repository uses parameterized raw SQL to write vectors and order
 nearest tracks with pgvector cosine distance; an HNSW cosine index is created
 in the initial migration. `GET /api/health/db` checks both database access and
 the installed pgvector extension.
+
+## Music catalog ingestion
+
+The catalog pipeline uses the offline Free Music Archive (FMA) metadata
+snapshot. It adds no AI recommendations, embedding generation, or audio
+download. The checked-in development sample is available without a third-party
+music API. See [data/README.md](./data/README.md) for source comparison,
+licensing and attribution, field limitations, and acquisition instructions.
+
+After starting the database and applying migrations:
+
+```sh
+npm run catalog:validate:sample
+npm run catalog:duplicates:sample
+npm run catalog:import:sample
+npm run catalog:stats
+```
+
+To acquire and import the full FMA metadata archive, run
+`npm run catalog:acquire:fma`, then `npm run catalog:validate`,
+`npm run catalog:duplicates`, and `npm run catalog:import`. The importer
+validates with Zod, inserts in batches, skips database duplicates, and resumes
+using an input-fingerprinted checkpoint under ignored `data/state/`. It imports
+metadata only; it retains per-track license labels and leaves unavailable mood,
+artwork, external-track, and preview data unset.

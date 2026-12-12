@@ -25,12 +25,18 @@ model Track {
   popularity       Int?
   externalUrl      String?
   artworkUrl       String?
+  previewUrl       String?
+  source           String?                      @db.VarChar(50)
+  sourceId         String?                      @db.VarChar(100)
+  license          String?                      @db.VarChar(255)
+  licenseUrl       String?
   embedding        Unsupported("vector(1536)")?
   createdAt        DateTime                     @default(now()) @db.Timestamptz(3)
   updatedAt        DateTime                     @default(now()) @updatedAt @db.Timestamptz(3)
   playlistTracks   PlaylistTrack[]
 
   @@unique([title, artist, album], map: "Track_title_artist_album_key")
+  @@unique([source, sourceId], map: "Track_source_sourceId_key")
   @@index([artist], map: "Track_artist_idx")
   @@index([genre], map: "Track_genre_idx")
   @@index([releaseYear], map: "Track_releaseYear_idx")

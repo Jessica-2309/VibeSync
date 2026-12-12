@@ -3,6 +3,9 @@
 # dependencies
 /node_modules
 /src/generated/prisma
+/data/downloads/
+/data/source/
+/data/state/
 /.pnp
 .pnp.*
 .yarn/*

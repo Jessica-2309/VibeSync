@@ -16,7 +16,15 @@
     "db:migrate": "prisma migrate dev",
     "db:migrate:deploy": "prisma migrate deploy",
     "db:status": "prisma migrate status",
-    "db:studio": "prisma studio"
+    "db:studio": "prisma studio",
+    "catalog:acquire:fma": "python scripts/acquire-fma-metadata.py",
+    "catalog:import": "tsx scripts/import-catalog.ts",
+    "catalog:import:sample": "tsx scripts/import-catalog.ts --sample",
+    "catalog:validate": "tsx scripts/validate-catalog.ts",
+    "catalog:validate:sample": "tsx scripts/validate-catalog.ts --sample",
+    "catalog:duplicates": "tsx scripts/check-duplicates.ts",
+    "catalog:duplicates:sample": "tsx scripts/check-duplicates.ts --sample",
+    "catalog:stats": "tsx scripts/catalog-stats.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",
@@ -40,12 +48,14 @@
     "@types/pg": "^8.23.1",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "csv-parse": "^7.0.3",
     "dotenv": "^18.0.10",
     "eslint": "^10.17.0",
     "eslint-config-next": "16.5.1",
     "prisma": "^7.10.1",
     "shadcn": "^4.24.1",
     "tailwindcss": "4.3.3",
+    "tsx": "^4.23.15",
     "typescript": "^5"
   },
   "overrides": {
