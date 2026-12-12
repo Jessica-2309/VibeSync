@@ -1,0 +1,23 @@
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-vibesync}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-vibesync_dev_password}
+      POSTGRES_DB: ${POSTGRES_DB:-vibesync}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - vibesync_postgres_data:/var/lib/postgresql/data
+      - ./docker/postgres/init/001-enable-pgvector.sql:/docker-entrypoint-initdb.d/001-enable-pgvector.sql:ro
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+volumes:
+  vibesync_postgres_data:
