@@ -24,7 +24,9 @@
     "catalog:validate:sample": "tsx scripts/validate-catalog.ts --sample",
     "catalog:duplicates": "tsx scripts/check-duplicates.ts",
     "catalog:duplicates:sample": "tsx scripts/check-duplicates.ts --sample",
-    "catalog:stats": "tsx scripts/catalog-stats.ts"
+    "catalog:stats": "tsx scripts/catalog-stats.ts",
+    "embeddings:generate": "tsx scripts/generate-embeddings.ts",
+    "test": "tsx --test tests/embedding.test.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",
@@ -35,6 +37,7 @@
     "cn": "^0.5.2",
     "lucide-react": "^1.90.0",
     "next": "16.5.1",
+    "openai": "^7.74.0",
     "pg": "^8.23.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
