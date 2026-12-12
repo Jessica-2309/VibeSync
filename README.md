@@ -1,8 +1,8 @@
 # VibeSync
 
 VibeSync is a mood-based music discovery app. The foundation, catalog ingestion,
-and embedding pipeline are implemented; playlist recommendations and live
-music-provider integrations are not.
+embedding pipeline, and mood interpretation service are implemented; the
+recommendation engine and live music-provider integrations are not.
 
 ## Getting started
 
@@ -135,3 +135,21 @@ track generation. The vector search repository filters by that stored model
 ID. The generation script processes all eligible database tracks in bounded
 batches; rerunning it safely skips vectors whose model and document hash still
 match.
+
+## Mood interpretation
+
+`MoodInterpretationService` converts a validated natural-language description
+into a Zod-validated mood profile. It uses OpenAI's Responses API with
+`gpt-6-luna` structured output when configured. OpenAI currently lists this
+focused model at $0.10 per million input tokens and $0.50 per million output
+tokens, with structured outputs supported. The model receives no tools and is
+instructed only to interpret intent; it does not select tracks. The separate
+embedding service handles vectors and vector search.
+
+Without an API key, or if the LLM fails or returns invalid data, a deterministic
+keyword/context interpreter is used. Responses include a `source` field so
+callers can distinguish `llm` from `deterministic`; failures are logged rather
+than silently hidden. Low-confidence or unrecognized descriptions return an
+ambiguous profile with nullable energy/valence and a clarifying question.
+Input validation errors are returned to the caller, not converted into a
+success-shaped fallback.

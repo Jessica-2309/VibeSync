@@ -13,6 +13,8 @@ const envSchema = z.object({
     .optional(),
   OPENAI_API_KEY: z.string().trim().min(1).optional(),
   EMBEDDING_PROVIDER: z.enum(["openai", "local-lexical"]).optional(),
+  MOOD_INTERPRETATION_PROVIDER: z.enum(["openai", "deterministic"]).optional(),
+  OPENAI_MOOD_MODEL: z.string().trim().min(1).optional(),
 });
 
 const parsedEnv = envSchema.safeParse(process.env);
