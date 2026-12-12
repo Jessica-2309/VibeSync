@@ -88,6 +88,20 @@ const moodRules: MoodRule[] = [
     valence: 0.78,
     genres: ["soul", "jazz", "r&b"],
   },
+  {
+    mood: "dark",
+    terms: ["dark", "moody", "ominous"],
+    energy: 0.48,
+    valence: 0.2,
+    genres: ["electronic", "ambient", "industrial"],
+  },
+  {
+    mood: "cinematic",
+    terms: ["cinematic", "film score", "soundtrack"],
+    energy: 0.5,
+    valence: 0.5,
+    genres: ["soundtrack", "classical", "ambient"],
+  },
 ];
 
 const contextRules: ContextRule[] = [
@@ -122,7 +136,7 @@ const contextRules: ContextRule[] = [
   {
     context: "relaxation",
     intent: "relaxation",
-    terms: ["stressful", "stressed", "stress", "relax", "unwind", "rest", "wind down", "decompress"],
+    terms: ["stressful", "stressed", "stress", "relax", "relaxing", "unwind", "rest", "wind down", "decompress"],
     genres: ["ambient", "acoustic", "classical"],
     energy: 0.22,
   },
@@ -154,6 +168,13 @@ const contextRules: ContextRule[] = [
     genres: ["soul", "jazz", "indie"],
     energy: 0.48,
   },
+  {
+    context: "dining",
+    intent: "dining",
+    terms: ["dinner", "dining", "meal"],
+    genres: ["jazz", "soul", "classical"],
+    energy: 0.35,
+  },
 ];
 
 const atmosphereRules = [
@@ -163,7 +184,9 @@ const atmosphereRules = [
   { label: "dreamy", terms: ["dreamy", "ethereal", "hazy"] },
   { label: "introspective", terms: ["introspective", "reflective", "alone", "thoughtful"] },
   { label: "cozy", terms: ["cozy", "coffee shop", "cafe", "café", "warm"] },
-  { label: "sunny", terms: ["sunny", "sunshine", "bright", "beach"] },
+  { label: "sunny", terms: ["sunny", "sunshine", "bright", "beach", "summer"] },
+  { label: "morning", terms: ["morning", "dawn", "sunrise"] },
+  { label: "dark", terms: ["dark", "moody", "ominous"] },
   { label: "cinematic", terms: ["cinematic", "movie-like", "soundtrack"] },
   { label: "outdoors", terms: ["outdoors", "nature", "forest", "mountain"] },
   { label: "intense", terms: ["intense", "heavy", "powerful"] },

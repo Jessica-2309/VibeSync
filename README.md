@@ -1,8 +1,8 @@
 # VibeSync
 
 VibeSync is a mood-based music discovery app. The foundation, catalog ingestion,
-embedding pipeline, mood interpretation, initial ranking engine, and API layer
-are implemented; live music-provider integrations are not.
+embedding pipeline, mood interpretation, hybrid recommendation engine, and API
+layer are implemented; live music-provider integrations are not.
 
 ## Getting started
 
@@ -155,6 +155,33 @@ ambiguous profile with nullable energy/valence and a clarifying question.
 Input validation errors are returned to the caller, not converted into a
 success-shaped fallback.
 
+## Recommendation engine
+
+Recommendations use the existing embedding provider for the query, retrieve up
+to 100 same-model tracks from PostgreSQL with pgvector cosine distance, then
+rank only those catalog records. The stages are separate: metadata
+compatibility, weighted scoring, and playlist construction. Ranking weights
+are centralized in `src/config/recommendation.ts`; unavailable metadata signals
+are omitted and the remaining weights are normalized per track. The default
+weights are semantic similarity 0.40, mood 0.20, energy 0.15, valence 0.10,
+genre 0.10, context 0.05, and diversity 0.05.
+
+Playlist construction removes duplicate artist/title pairs, uses a soft
+artist-repeat limit and genre novelty, and orders selected tracks with a small
+energy-transition penalty. It relaxes diversity preferences rather than
+discarding substantially more relevant tracks. Context matching currently
+relies on context-like labels in catalog mood tags because the Track schema has
+no dedicated context field. Explanations include actual vector similarity,
+available metadata evidence, and the diversity contribution.
+
+Run `npm run recommendations:evaluate` to evaluate the ten checked-in query
+scenarios against the actual local FMA sample. It writes
+`reports/recommendation-evaluation.md`. This offline run uses deterministic
+local lexical vectors and in-memory cosine retrieval, not semantic embeddings
+or pgvector; its metadata-fit comparison is only a proxy, not a relevance
+judgment. The sample has no mood tags, so mood-tag and context matching cannot
+be validated from it.
+
 ## API
 
 All implemented endpoints return `{ "data": ..., "requestId": "..." }` on
@@ -165,7 +192,7 @@ one. API keys are read only by server-side services and never returned.
 
 | Endpoint | Behavior |
 | --- | --- |
-| `POST /api/recommendations` | Interprets a query, embeds it, retrieves catalog tracks, ranks candidates, and returns a generated (not saved) playlist response. Body: `{ "query": "...", "limit": 20 }`; limit is 1–50. |
+| `POST /api/recommendations` | Interprets a query, embeds it, retrieves catalog tracks, ranks candidates, and returns a generated (not saved) playlist response. Body: `{ "query": "...", "limit": 20 }`; limit is 1–20. |
 | `GET /api/tracks` | Paginated catalog. Supports `page`, `pageSize`, `q` (or `search`), `genre`, `sort` (`title`, `artist`, `releaseYear`, `popularity`, `createdAt`), and `order` (`asc`, `desc`). |
 | `GET /api/tracks/:id` | Returns public track metadata without embedding vectors or internal cache hashes. |
 | `GET /api/playlists` | Paginated saved playlists with track counts. |
