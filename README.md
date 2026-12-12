@@ -1,8 +1,8 @@
 # VibeSync
 
-VibeSync is a mood-based music discovery app. This repository contains the
-initial web application foundation; playlist recommendations and integrations
-are not implemented yet.
+VibeSync is a mood-based music discovery app. The foundation, catalog ingestion,
+and embedding pipeline are implemented; playlist recommendations and live
+music-provider integrations are not.
 
 ## Getting started
 
@@ -65,9 +65,7 @@ The Compose service persists data in the `vibesync_postgres_data` volume.
 
 The initial catalog identity constraint is `(title, artist, album)`, with an
 empty album string used when album metadata is unavailable. Track embeddings
-use pgvector `vector(1536)`, sized for OpenAI `text-embedding-3-small`. This
-selects a storage dimension only; no embedding generation or recommendation
-logic is implemented.
+use pgvector `vector(1536)`, sized for OpenAI `text-embedding-3-small`.
 
 The embedding field is Prisma `Unsupported("vector(1536)")`, not JSON or text.
 The track repository uses parameterized raw SQL to write vectors and order
@@ -99,3 +97,41 @@ validates with Zod, inserts in batches, skips database duplicates, and resumes
 using an input-fingerprinted checkpoint under ignored `data/state/`. It imports
 metadata only; it retains per-track license labels and leaves unavailable mood,
 artwork, external-track, and preview data unset.
+
+## Embeddings
+
+The semantic provider is OpenAI `text-embedding-3-small`: its default 1,536
+dimensions match the existing pgvector column, and OpenAI lists it at $0.02 per
+million input tokens. OpenAI reports 62.3% MTEB performance for this model
+versus 64.6% for `text-embedding-3-large` at $0.13 per million tokens; the
+small model is the practical initial choice for this catalog. See the [model
+documentation](https://developers.openai.com/api/docs/models/text-embedding-3-small)
+and [embedding guide](https://developers.openai.com/api/docs/guides/embeddings).
+Actual latency depends on network and API load; track documents are sent in
+batches to reduce request overhead. The SDK retries rate limits and transient
+API failures.
+
+Set `OPENAI_API_KEY` in `.env` for real semantic vectors. With no key in
+development, the service explicitly logs that it selected a deterministic
+lexical feature-hashing fallback. That fallback is not semantic and is never
+enabled in production. Its model ID is stored with each vector; searches only
+compare vectors made by the same model. Add a key and rerun generation to
+replace fallback vectors.
+
+Track documents contain only available title, artist, album, genre, year, mood
+tags, duration, popularity, and measured acoustic/audio fields. Missing values
+are omitted, and no mood or atmosphere labels are inferred. SHA-256 input hashes
+and model IDs are stored beside the pgvector value so unchanged tracks are
+cached while metadata or model changes trigger re-embedding.
+
+```sh
+npm run db:migrate
+npm run embeddings:generate
+npm test
+```
+
+`EmbeddingService.embedQuery()` uses the same configured provider/model as
+track generation. The vector search repository filters by that stored model
+ID. The generation script processes all eligible database tracks in bounded
+batches; rerunning it safely skips vectors whose model and document hash still
+match.

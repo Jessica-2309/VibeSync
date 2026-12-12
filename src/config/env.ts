@@ -11,6 +11,8 @@ const envSchema = z.object({
       "Must be a PostgreSQL connection URL.",
     )
     .optional(),
+  OPENAI_API_KEY: z.string().trim().min(1).optional(),
+  EMBEDDING_PROVIDER: z.enum(["openai", "local-lexical"]).optional(),
 });
 
 const parsedEnv = envSchema.safeParse(process.env);

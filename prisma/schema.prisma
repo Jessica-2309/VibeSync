@@ -8,32 +8,34 @@ datasource db {
 }
 
 model Track {
-  id               String                       @id @default(uuid()) @db.Uuid
-  title            String                       @db.VarChar(200)
-  artist           String                       @db.VarChar(150)
-  album            String                       @default("") @db.VarChar(250)
-  genre            String?
-  releaseYear      Int?
-  duration         Int?
-  moodTags         String[]                     @default([])
-  energyLevel      Float?
-  valence          Float?
-  danceability     Float?
-  acousticness     Float?
-  instrumentalness Float?
-  tempo            Float?
-  popularity       Int?
-  externalUrl      String?
-  artworkUrl       String?
-  previewUrl       String?
-  source           String?                      @db.VarChar(50)
-  sourceId         String?                      @db.VarChar(100)
-  license          String?                      @db.VarChar(255)
-  licenseUrl       String?
-  embedding        Unsupported("vector(1536)")?
-  createdAt        DateTime                     @default(now()) @db.Timestamptz(3)
-  updatedAt        DateTime                     @default(now()) @updatedAt @db.Timestamptz(3)
-  playlistTracks   PlaylistTrack[]
+  id                 String                       @id @default(uuid()) @db.Uuid
+  title              String                       @db.VarChar(200)
+  artist             String                       @db.VarChar(150)
+  album              String                       @default("") @db.VarChar(250)
+  genre              String?
+  releaseYear        Int?
+  duration           Int?
+  moodTags           String[]                     @default([])
+  energyLevel        Float?
+  valence            Float?
+  danceability       Float?
+  acousticness       Float?
+  instrumentalness   Float?
+  tempo              Float?
+  popularity         Int?
+  externalUrl        String?
+  artworkUrl         String?
+  previewUrl         String?
+  source             String?                      @db.VarChar(50)
+  sourceId           String?                      @db.VarChar(100)
+  license            String?                      @db.VarChar(255)
+  licenseUrl         String?
+  embeddingModel     String?                      @db.VarChar(100)
+  embeddingInputHash String?                      @db.Char(64)
+  embedding          Unsupported("vector(1536)")?
+  createdAt          DateTime                     @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime                     @default(now()) @updatedAt @db.Timestamptz(3)
+  playlistTracks     PlaylistTrack[]
 
   @@unique([title, artist, album], map: "Track_title_artist_album_key")
   @@unique([source, sourceId], map: "Track_source_sourceId_key")
@@ -42,6 +44,7 @@ model Track {
   @@index([releaseYear], map: "Track_releaseYear_idx")
   @@index([popularity], map: "Track_popularity_idx")
   @@index([energyLevel, valence], map: "Track_energyLevel_valence_idx")
+  @@index([embeddingModel], map: "Track_embeddingModel_idx")
 }
 
 model Playlist {
