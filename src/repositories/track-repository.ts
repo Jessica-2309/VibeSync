@@ -7,7 +7,7 @@ export function createTrack(data: Prisma.TrackCreateInput): Promise<Track> {
   return getDatabaseClient().track.create({ data });
 }
 
-const publicTrackSelect = {
+export const publicTrackSelect = {
   id: true,
   title: true,
   artist: true,
@@ -34,9 +34,77 @@ const publicTrackSelect = {
   updatedAt: true,
 } satisfies Prisma.TrackSelect;
 
+export type PublicTrack = Prisma.TrackGetPayload<{
+  select: typeof publicTrackSelect;
+}>;
+
+export type TrackSortField =
+  | "title"
+  | "artist"
+  | "releaseYear"
+  | "popularity"
+  | "createdAt";
+
+export type TrackListOptions = {
+  skip: number;
+  take: number;
+  query?: string;
+  genre?: string;
+  sortBy: TrackSortField;
+  order: "asc" | "desc";
+};
+
+function trackOrderBy(
+  sortBy: TrackSortField,
+  order: "asc" | "desc",
+): Prisma.TrackOrderByWithRelationInput {
+  switch (sortBy) {
+    case "title":
+      return { title: order };
+    case "artist":
+      return { artist: order };
+    case "releaseYear":
+      return { releaseYear: order };
+    case "popularity":
+      return { popularity: order };
+    case "createdAt":
+      return { createdAt: order };
+  }
+}
+
+export async function listTracks(options: TrackListOptions): Promise<{
+  items: PublicTrack[];
+  total: number;
+}> {
+  const where: Prisma.TrackWhereInput = {
+    ...(options.genre
+      ? { genre: { equals: options.genre, mode: "insensitive" } }
+      : {}),
+    ...(options.query
+      ? {
+          OR: ["title", "artist", "album"].map((field) => ({
+            [field]: { contains: options.query, mode: "insensitive" },
+          })),
+        }
+      : {}),
+  };
+  const database = getDatabaseClient();
+  const [items, total] = await database.$transaction([
+    database.track.findMany({
+      where,
+      select: publicTrackSelect,
+      orderBy: trackOrderBy(options.sortBy, options.order),
+      skip: options.skip,
+      take: options.take,
+    }),
+    database.track.count({ where }),
+  ]);
+  return { items, total };
+}
+
 export function findTrackById(
   id: string,
-): Promise<Prisma.TrackGetPayload<{ select: typeof publicTrackSelect }> | null> {
+): Promise<PublicTrack | null> {
   return getDatabaseClient().track.findUnique({
     where: { id },
     select: publicTrackSelect,
@@ -80,8 +148,17 @@ export function findNearestTracks(
       "album",
       "genre",
       "duration",
+      "moodTags",
+      "energyLevel",
+      "valence",
+      "danceability",
+      "acousticness",
+      "instrumentalness",
+      "tempo",
+      "popularity",
       "externalUrl",
       "artworkUrl",
+      "previewUrl",
       1 - ("embedding" <=> ${vector}::vector) AS "similarity"
     FROM "Track"
     WHERE "embedding" IS NOT NULL

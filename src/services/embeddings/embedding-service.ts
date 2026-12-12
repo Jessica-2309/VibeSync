@@ -27,7 +27,10 @@ export class EmbeddingService {
     return this.provider.isSemantic;
   }
 
-  async embedTexts(texts: readonly string[]): Promise<number[][]> {
+  async embedTexts(
+    texts: readonly string[],
+    options?: { signal?: AbortSignal },
+  ): Promise<number[][]> {
     if (texts.length === 0) {
       return [];
     }
@@ -35,7 +38,7 @@ export class EmbeddingService {
       throw new Error("Embedding inputs must not be empty.");
     }
 
-    const vectors = await this.provider.embed(texts);
+    const vectors = await this.provider.embed(texts, options);
     if (vectors.length !== texts.length) {
       throw new Error(
         `Embedding provider returned ${vectors.length} vectors for ${texts.length} inputs.`,
@@ -55,8 +58,11 @@ export class EmbeddingService {
     return vectors;
   }
 
-  async embedQuery(text: string): Promise<QueryEmbedding> {
-    const [vector] = await this.embedTexts([text]);
+  async embedQuery(
+    text: string,
+    options?: { signal?: AbortSignal },
+  ): Promise<QueryEmbedding> {
+    const [vector] = await this.embedTexts([text], options);
     if (!vector) {
       throw new Error("Embedding provider returned no vector for the query.");
     }

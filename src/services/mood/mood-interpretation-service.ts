@@ -28,7 +28,10 @@ export class MoodInterpretationService {
       moodInterpretationConfig.minimumConfidence,
   ) {}
 
-  async interpret(description: string): Promise<MoodInterpretation> {
+  async interpret(
+    description: string,
+    options?: { signal?: AbortSignal },
+  ): Promise<MoodInterpretation> {
     const input = MoodDescriptionSchema.safeParse(description);
     if (!input.success) {
       throw new MoodInputValidationError(input.error.issues);
@@ -36,16 +39,19 @@ export class MoodInterpretationService {
 
     try {
       const profile = MoodProfileSchema.parse(
-        await this.provider.interpret(input.data),
+        await this.provider.interpret(input.data, options),
       );
       return this.toResult(profile, this.provider.kind);
     } catch (error) {
+      if (options?.signal?.aborted) {
+        throw error;
+      }
       console.warn(
         "[mood] Primary interpretation failed; using deterministic fallback.",
         error,
       );
       const profile = MoodProfileSchema.parse(
-        await this.fallbackProvider.interpret(input.data),
+        await this.fallbackProvider.interpret(input.data, options),
       );
       return this.toResult(profile, "deterministic");
     }

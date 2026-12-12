@@ -16,7 +16,10 @@ export class OpenAIEmbeddingProvider implements EmbeddingProvider {
     });
   }
 
-  async embed(texts: readonly string[]): Promise<number[][]> {
+  async embed(
+    texts: readonly string[],
+    options?: { signal?: AbortSignal },
+  ): Promise<number[][]> {
     if (texts.length === 0) {
       return [];
     }
@@ -26,7 +29,7 @@ export class OpenAIEmbeddingProvider implements EmbeddingProvider {
       dimensions: this.dimensions,
       input: [...texts],
       encoding_format: "float",
-    });
+    }, { signal: options?.signal });
 
     return [...response.data]
       .sort((left, right) => left.index - right.index)

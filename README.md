@@ -1,8 +1,8 @@
 # VibeSync
 
 VibeSync is a mood-based music discovery app. The foundation, catalog ingestion,
-embedding pipeline, and mood interpretation service are implemented; the
-recommendation engine and live music-provider integrations are not.
+embedding pipeline, mood interpretation, initial ranking engine, and API layer
+are implemented; live music-provider integrations are not.
 
 ## Getting started
 
@@ -70,16 +70,17 @@ use pgvector `vector(1536)`, sized for OpenAI `text-embedding-3-small`.
 The embedding field is Prisma `Unsupported("vector(1536)")`, not JSON or text.
 The track repository uses parameterized raw SQL to write vectors and order
 nearest tracks with pgvector cosine distance; an HNSW cosine index is created
-in the initial migration. `GET /api/health/db` checks both database access and
-the installed pgvector extension.
+in the initial migration. `GET /api/health` reports database, pgvector, and
+embedding-provider readiness; `/api/health/db` remains an alias.
 
 ## Music catalog ingestion
 
 The catalog pipeline uses the offline Free Music Archive (FMA) metadata
-snapshot. It adds no AI recommendations, embedding generation, or audio
-download. The checked-in development sample is available without a third-party
-music API. See [data/README.md](./data/README.md) for source comparison,
-licensing and attribution, field limitations, and acquisition instructions.
+snapshot and remains metadata-only; it does not download audio or fabricate
+measured track characteristics. The checked-in development sample is available
+without a third-party music API. See [data/README.md](./data/README.md) for
+source comparison, licensing and attribution, field limitations, and
+acquisition instructions.
 
 After starting the database and applying migrations:
 
@@ -153,3 +154,36 @@ than silently hidden. Low-confidence or unrecognized descriptions return an
 ambiguous profile with nullable energy/valence and a clarifying question.
 Input validation errors are returned to the caller, not converted into a
 success-shaped fallback.
+
+## API
+
+All implemented endpoints return `{ "data": ..., "requestId": "..." }` on
+success and `{ "error": { "code": "...", "message": "..." }, "requestId":
+"..." }` on failure. Collection endpoints include pagination under `meta`.
+`x-request-id` is accepted only when it is a UUID; otherwise the server assigns
+one. API keys are read only by server-side services and never returned.
+
+| Endpoint | Behavior |
+| --- | --- |
+| `POST /api/recommendations` | Interprets a query, embeds it, retrieves catalog tracks, ranks candidates, and returns a generated (not saved) playlist response. Body: `{ "query": "...", "limit": 20 }`; limit is 1–50. |
+| `GET /api/tracks` | Paginated catalog. Supports `page`, `pageSize`, `q` (or `search`), `genre`, `sort` (`title`, `artist`, `releaseYear`, `popularity`, `createdAt`), and `order` (`asc`, `desc`). |
+| `GET /api/tracks/:id` | Returns public track metadata without embedding vectors or internal cache hashes. |
+| `GET /api/playlists` | Paginated saved playlists with track counts. |
+| `POST /api/playlists` | Saves a playlist and ordered track references. |
+| `GET /api/playlists/:id` | Returns a saved playlist and its ordered tracks. |
+| `PATCH /api/playlists/:id` | Updates `title`, `description`, and/or the full ordered `tracks` list (`trackId`, `position`). |
+| `DELETE /api/playlists/:id` | Deletes a saved playlist. |
+| `GET /api/health` | Reports application, database, pgvector, and embedding-provider health without exposing credentials. `/api/health/db` remains an alias. |
+
+Recommendation requests have a process-local limit of 10 per minute per
+forwarded client address, and route handlers have a bounded response timeout.
+The OpenAI providers receive the timeout abort signal. In-memory rate limiting
+is best-effort for a single server instance; multi-instance deployments should
+use a shared limiter and ensure forwarded-IP headers are set by a trusted
+proxy.
+
+Endpoint integration tests seed uniquely identified fixture tracks and
+pgvector embeddings in a dedicated migrated database, then remove only those
+fixtures. Set `TEST_DATABASE_URL` to that database to enable the PostgreSQL
+integration test. Without it, `npm test` runs the unit/API-support tests and
+reports the database integration test as skipped.
