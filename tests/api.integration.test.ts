@@ -32,7 +32,8 @@ moduleLoader._load = function (...args: unknown[]) {
 const testDatabaseUrl = process.env.TEST_DATABASE_URL;
 
 test("API Route Handler modules load in the server test runtime", async () => {
-  await Promise.all([
+  const [moodJourneyRoute] = await Promise.all([
+    import("@/app/api/recommendations/journey/route"),
     import("@/app/api/health/route"),
     import("@/app/api/recommendations/route"),
     import("@/app/api/tracks/route"),
@@ -40,6 +41,15 @@ test("API Route Handler modules load in the server test runtime", async () => {
     import("@/app/api/playlists/route"),
     import("@/app/api/playlists/[id]/route"),
   ]);
+  const invalidRequest = await moodJourneyRoute.POST(
+    new Request("http://localhost/api/recommendations/journey", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ query: "ab" }),
+    }),
+  );
+  assert.equal(invalidRequest.status, 400);
+  assert.equal((await invalidRequest.json()).error.code, "VALIDATION_ERROR");
 });
 
 if (!testDatabaseUrl) {
@@ -59,6 +69,7 @@ if (!testDatabaseUrl) {
     const [
       healthRoute,
       recommendationsRoute,
+      moodJourneyRoute,
       tracksRoute,
       trackRoute,
       playlistsRoute,
@@ -69,6 +80,7 @@ if (!testDatabaseUrl) {
     ] = await Promise.all([
       import("@/app/api/health/route"),
       import("@/app/api/recommendations/route"),
+      import("@/app/api/recommendations/journey/route"),
       import("@/app/api/tracks/route"),
       import("@/app/api/tracks/[id]/route"),
       import("@/app/api/playlists/route"),
@@ -205,6 +217,39 @@ if (!testDatabaseUrl) {
         false,
       );
 
+      const journeyResponse = await moodJourneyRoute.POST(
+        new Request("http://localhost/api/recommendations/journey", {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "x-forwarded-for": `198.51.100.${Math.floor(Math.random() * 200) + 1}`,
+          },
+          body: JSON.stringify({
+            query: "Music for a peaceful rainy evening",
+            limit: 5,
+          }),
+        }),
+      );
+      const journeyBody = await journeyResponse.json();
+      assert.equal(journeyResponse.status, 200);
+      assert.equal(journeyBody.data.phases.length, 4);
+      assert.equal(
+        journeyBody.data.interpretedMood.primaryMood,
+        "peaceful",
+      );
+      assert.ok(journeyBody.data.tracks.length > 0);
+      assert.ok(
+        journeyBody.data.tracks.every((track: { id: string }) =>
+          tracks.some((fixture) => fixture.id === track.id),
+        ),
+      );
+      assert.equal(
+        new Set(
+          journeyBody.data.tracks.map((track: { id: string }) => track.id),
+        ).size,
+        journeyBody.data.tracks.length,
+      );
+
       const createPlaylistResponse = await playlistsRoute.POST(
         new Request("http://localhost/api/playlists", {
           method: "POST",
@@ -283,6 +328,21 @@ if (!testDatabaseUrl) {
       assert.equal(patchResponse.status, 200);
       assert.equal(patchBody.data.title, "Reordered integration playlist");
       assert.equal(patchBody.data.tracks[0].trackId, tracks[1]?.id);
+
+      const removeTrackResponse = await playlistRoute.PATCH(
+        new Request(`http://localhost/api/playlists/${savedPlaylistId}`, {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            tracks: [{ trackId: tracks[0]?.id, position: 0 }],
+          }),
+        }),
+        playlistContext,
+      );
+      const removeTrackBody = await removeTrackResponse.json();
+      assert.equal(removeTrackResponse.status, 200);
+      assert.equal(removeTrackBody.data.tracks.length, 1);
+      assert.equal(removeTrackBody.data.tracks[0].trackId, tracks[0]?.id);
 
       const deleteResponse = await playlistRoute.DELETE(
         new Request(`http://localhost/api/playlists/${savedPlaylistId}`, {
