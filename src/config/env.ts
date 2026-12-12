@@ -2,6 +2,15 @@ import { z } from "zod";
 
 const envSchema = z.object({
   NEXT_PUBLIC_APP_URL: z.string().url().default("http://localhost:3000"),
+  DATABASE_URL: z
+    .string()
+    .url()
+    .refine(
+      (value) =>
+        value.startsWith("postgresql://") || value.startsWith("postgres://"),
+      "Must be a PostgreSQL connection URL.",
+    )
+    .optional(),
 });
 
 const parsedEnv = envSchema.safeParse(process.env);
