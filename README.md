@@ -174,6 +174,17 @@ relies on context-like labels in catalog mood tags because the Track schema has
 no dedicated context field. Explanations include actual vector similarity,
 available metadata evidence, and the diversity contribution.
 
+`POST /api/recommendations/journey` builds a four-phase Mood Journey
+(Unwind → Reflect → Immerse → Restore). It interprets the original query,
+creates phase-specific mood profiles, embeds those prompts with the configured
+track/query embedding model, and runs each through pgvector retrieval and the
+same ranking engine. Track IDs are deduplicated across phases and artist
+repetition is limited where viable. Empty phases are allowed when the catalog
+does not contain suitable records; no tracks are synthesized. Journey phase
+metadata is stored with saved playlists in the existing `interpretedMood`
+field, so this feature does not require a schema migration. With the local
+lexical embedding fallback, retrieval remains explicitly non-semantic.
+
 Run `npm run recommendations:evaluate` to evaluate the ten checked-in query
 scenarios against the actual local FMA sample. It writes
 `reports/recommendation-evaluation.md`. This offline run uses deterministic
@@ -181,6 +192,23 @@ local lexical vectors and in-memory cosine retrieval, not semantic embeddings
 or pgvector; its metadata-fit comparison is only a proxy, not a relevance
 judgment. The sample has no mood tags, so mood-tag and context matching cannot
 be validated from it.
+
+## Frontend
+
+The App Router UI includes the mood discovery home page, live recommendation
+results, saved playlist library and detail editor, and a technical
+`/how-it-works` page. The client API module is `src/lib/api-client.ts`;
+recommendation and playlist content is fetched from the API and errors are
+shown when the database or services are unavailable. Audio controls are
+rendered only for catalog tracks with a preview URL; missing previews are
+identified, and external music links appear only when supplied by catalog
+metadata. Recommendation rows expose their semantic, mood, energy, and genre
+signals with a notice that these are internal metrics, not music-quality
+ratings. Mood Journey phases and energy targets remain visible after saving.
+Saved playlist edits, including removing tracks and reordering, are persisted
+through `PATCH /api/playlists/:id`; playlist deletion uses the existing
+`DELETE` endpoint. UI operation feedback uses accessible success/error
+notifications.
 
 ## API
 
@@ -193,12 +221,13 @@ one. API keys are read only by server-side services and never returned.
 | Endpoint | Behavior |
 | --- | --- |
 | `POST /api/recommendations` | Interprets a query, embeds it, retrieves catalog tracks, ranks candidates, and returns a generated (not saved) playlist response. Body: `{ "query": "...", "limit": 20 }`; limit is 1–20. |
+| `POST /api/recommendations/journey` | Returns a four-phase, pgvector-backed mood journey with ranked tracks and phase metadata. Uses the same query schema, rate limit, and 1–20 track limit. |
 | `GET /api/tracks` | Paginated catalog. Supports `page`, `pageSize`, `q` (or `search`), `genre`, `sort` (`title`, `artist`, `releaseYear`, `popularity`, `createdAt`), and `order` (`asc`, `desc`). |
 | `GET /api/tracks/:id` | Returns public track metadata without embedding vectors or internal cache hashes. |
 | `GET /api/playlists` | Paginated saved playlists with track counts. |
 | `POST /api/playlists` | Saves a playlist and ordered track references. |
 | `GET /api/playlists/:id` | Returns a saved playlist and its ordered tracks. |
-| `PATCH /api/playlists/:id` | Updates `title`, `description`, and/or the full ordered `tracks` list (`trackId`, `position`). |
+| `PATCH /api/playlists/:id` | Updates `title`, `description`, and/or the ordered retained `tracks` list (`trackId`, `position`). Omitted existing tracks are removed; new or unknown tracks are rejected. |
 | `DELETE /api/playlists/:id` | Deletes a saved playlist. |
 | `GET /api/health` | Reports application, database, pgvector, and embedding-provider health without exposing credentials. `/api/health/db` remains an alias. |
 

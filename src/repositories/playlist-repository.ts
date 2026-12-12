@@ -98,6 +98,16 @@ export async function updatePlaylist(
     }
 
     if (input.tracks) {
+      const retainedTrackIds = input.tracks.map(({ trackId }) => trackId);
+      await transaction.playlistTrack.deleteMany({
+        where: {
+          playlistId: id,
+          ...(retainedTrackIds.length > 0
+            ? { trackId: { notIn: retainedTrackIds } }
+            : {}),
+        },
+      });
+
       const offset =
         Math.max(0, ...existing.tracks.map(({ position }) => position)) +
         existing.tracks.length +

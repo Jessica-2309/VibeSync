@@ -69,12 +69,11 @@ export async function updatePlaylist(
     const requestedIds = input.tracks.map(({ trackId }) => trackId);
     const positions = input.tracks.map(({ position }) => position);
     if (
-      input.tracks.length !== existingIds.size ||
       new Set(requestedIds).size !== requestedIds.length ||
       requestedIds.some((trackId) => !existingIds.has(trackId))
     ) {
       throw new PlaylistValidationError(
-        "Track reordering must include every playlist track exactly once.",
+        "Track updates may only retain each existing playlist track once.",
       );
     }
     if (
