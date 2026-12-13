@@ -10,6 +10,7 @@ import {
   updatePlaylist,
   PlaylistValidationError,
 } from "@/services/playlist-service";
+import { requireUserId } from "@/lib/auth/require-user";
 
 const idSchema = z.string().uuid();
 const patchSchema = z
@@ -43,8 +44,9 @@ function parseId(id: string): string {
 
 export async function GET(request: Request, { params }: RouteContext) {
   return handleApiRequest(request, async () => {
+    const userId = await requireUserId();
     const { id } = await params;
-    const playlist = await getPlaylistById(parseId(id));
+    const playlist = await getPlaylistById(parseId(id), userId);
     if (!playlist) {
       throw new ApiError(404, "NOT_FOUND", "Playlist not found.");
     }
@@ -54,6 +56,7 @@ export async function GET(request: Request, { params }: RouteContext) {
 
 export async function PATCH(request: Request, { params }: RouteContext) {
   return handleApiRequest(request, async () => {
+    const userId = await requireUserId();
     const { id } = await params;
     const body = await readJsonBody(request);
     const parsed = patchSchema.safeParse(body);
@@ -67,7 +70,7 @@ export async function PATCH(request: Request, { params }: RouteContext) {
     }
 
     try {
-      const playlist = await updatePlaylist(parseId(id), parsed.data);
+      const playlist = await updatePlaylist(parseId(id), userId, parsed.data);
       if (!playlist) {
         throw new ApiError(404, "NOT_FOUND", "Playlist not found.");
       }
@@ -83,9 +86,10 @@ export async function PATCH(request: Request, { params }: RouteContext) {
 
 export async function DELETE(request: Request, { params }: RouteContext) {
   return handleApiRequest(request, async () => {
+    const userId = await requireUserId();
     const { id } = await params;
     const playlistId = parseId(id);
-    const deleted = await removePlaylist(playlistId);
+    const deleted = await removePlaylist(playlistId, userId);
     if (!deleted) {
       throw new ApiError(404, "NOT_FOUND", "Playlist not found.");
     }

@@ -15,6 +15,7 @@ model Track {
   genre              String?
   releaseYear        Int?
   duration           Int?
+  tags               String[]                     @default([])
   moodTags           String[]                     @default([])
   energyLevel        Float?
   valence            Float?
@@ -53,11 +54,14 @@ model Playlist {
   description       String?
   originalMoodQuery String
   interpretedMood   String?
+  userId            String?         @db.Uuid
   createdAt         DateTime        @default(now()) @db.Timestamptz(3)
   updatedAt         DateTime        @default(now()) @updatedAt @db.Timestamptz(3)
+  user              User?           @relation(fields: [userId], references: [id], onDelete: Cascade)
   tracks            PlaylistTrack[]
 
   @@index([createdAt], map: "Playlist_createdAt_idx")
+  @@index([userId, createdAt], map: "Playlist_userId_createdAt_idx")
 }
 
 model PlaylistTrack {
@@ -73,4 +77,52 @@ model PlaylistTrack {
   @@unique([playlistId, trackId], map: "PlaylistTrack_playlistId_trackId_key")
   @@unique([playlistId, position], map: "PlaylistTrack_playlistId_position_key")
   @@index([trackId], map: "PlaylistTrack_trackId_idx")
+}
+
+model User {
+  id            String      @id @default(uuid()) @db.Uuid
+  name          String?
+  email         String?     @unique
+  emailVerified DateTime?   @db.Timestamptz(3)
+  image         String?
+  accounts      Account[]
+  sessions      Session[]
+  playlists     Playlist[]
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String  @db.Uuid
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+  user              User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@index([userId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String   @db.Uuid
+  expires      DateTime @db.Timestamptz(3)
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model VerificationToken {
+  identifier String
+  token      String
+  expires    DateTime @db.Timestamptz(3)
+
+  @@unique([identifier, token])
 }

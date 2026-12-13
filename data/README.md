@@ -9,8 +9,8 @@ script extracts `tracks.csv`, `echonest.csv`, and `genres.csv` and does not
 download or extract audio.
 
 The FMA archive documents 106,574 tracks and includes track IDs, titles,
-artists, albums, top-level and detailed genres, tags, release information,
-duration, and per-track license labels. `echonest.csv` provides historical
+artists, albums, top-level and detailed genres, free-form tags, release
+information, duration, and per-track license labels. `echonest.csv` provides historical
 acousticness, danceability, energy, instrumentalness, tempo, and valence for a
 subset of 13,129 tracks. Those measured fields remain null when absent. We do
 not infer mood tags or popularity from unrelated fields.
@@ -60,12 +60,22 @@ Git under `data/downloads/` and `data/source/`.
 
 ## Local sample
 
-[`sample/fma-sample.json`](./sample/fma-sample.json) is a 20-record metadata
-subset from the CC BY 4.0 FMA archive. It spans ten FMA genres and includes
+[`sample/fma-sample.json`](./sample/fma-sample.json) is a 200-record metadata
+subset from the CC BY 4.0 FMA archive. It spans 16 top-level genres and includes
 both records with historical audio features and records where those features
-are absent. Its per-track attribution/share-alike license labels are preserved;
-no audio is included. It is source-derived—not generated song data.
-`moodTags` are empty because FMA does not provide a controlled mood taxonomy.
+are absent. Per-track recording license labels are preserved; no audio is
+included. It is source-derived—not generated song data. FMA's free-form tags
+are stored separately in `tags`; `moodTags` are empty because the source does
+not provide a controlled mood taxonomy.
+
+The sample generator includes only records labeled with attribution,
+attribution-share-alike, CC0, or public-domain permissions. It excludes
+noncommercial, no-derivatives, and unclear recording labels. This is
+conservative development curation, not legal advice or a grant of rights.
+The FMA repository asks users to cite Defferrard et al. and identifies the
+metadata as CC BY 4.0. The sample manifest includes attribution and source
+links; individual recording labels remain separate and continue to govern
+any use of the recordings.
 
 ## Validate, check, and import
 
@@ -82,6 +92,15 @@ To validate and check the full FMA source after acquisition:
 npm run catalog:validate
 npm run catalog:duplicates
 ```
+
+After acquiring the source, regenerate the curated 200-record sample with:
+
+```sh
+npm run catalog:sample:build
+```
+
+The generator deterministically balances selected records across available
+top-level genres.
 
 Start PostgreSQL and apply the existing Prisma migrations before importing:
 

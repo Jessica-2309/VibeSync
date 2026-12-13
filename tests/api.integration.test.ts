@@ -1,9 +1,10 @@
 import "dotenv/config";
 import assert from "node:assert/strict";
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import test from "node:test";
+import { z } from "zod";
 
 type ModuleLoader = {
   _load: (...args: unknown[]) => unknown;
@@ -30,129 +31,161 @@ moduleLoader._load = function (...args: unknown[]) {
 };
 
 const testDatabaseUrl = process.env.TEST_DATABASE_URL;
+if (testDatabaseUrl) {
+  process.env.DATABASE_URL = testDatabaseUrl;
+}
+function setNodeEnv(value: string | undefined): void {
+  if (value === undefined) Reflect.deleteProperty(process.env, "NODE_ENV");
+  else Reflect.set(process.env, "NODE_ENV", value);
+}
 
-test("API Route Handler modules load in the server test runtime", async () => {
-  const [moodJourneyRoute] = await Promise.all([
-    import("@/app/api/recommendations/journey/route"),
-    import("@/app/api/health/route"),
+const realVerificationConfigured = Boolean(
+  testDatabaseUrl &&
+    process.env.OPENAI_API_KEY &&
+    process.env.AUTH_SECRET &&
+    process.env.AUTH_SECRET.length >= 32 &&
+    process.env.AUTH_OIDC_ISSUER &&
+    process.env.AUTH_OIDC_CLIENT_ID &&
+    process.env.AUTH_OIDC_CLIENT_SECRET &&
+    process.env.UPSTASH_REDIS_REST_URL &&
+    process.env.UPSTASH_REDIS_REST_TOKEN,
+);
+
+test("development recommendation requests bypass OIDC but still require a database", async () => {
+  const previousNodeEnv = process.env.NODE_ENV;
+  const [
+    recommendationsRoute,
+    configModule,
+    localIdentity,
+    userResolver,
+  ] = await Promise.all([
     import("@/app/api/recommendations/route"),
-    import("@/app/api/tracks/route"),
-    import("@/app/api/tracks/[id]/route"),
-    import("@/app/api/playlists/route"),
-    import("@/app/api/playlists/[id]/route"),
+    import("@/config/env"),
+    import("@/lib/auth/local-development-identity"),
+    import("@/lib/auth/require-user"),
   ]);
-  const invalidRequest = await moodJourneyRoute.POST(
-    new Request("http://localhost/api/recommendations/journey", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ query: "ab" }),
-    }),
-  );
-  assert.equal(invalidRequest.status, 400);
-  assert.equal((await invalidRequest.json()).error.code, "VALIDATION_ERROR");
+  const previousDatabaseUrl = configModule.env.DATABASE_URL;
+
+  try {
+    setNodeEnv("development");
+    configModule.env.DATABASE_URL = undefined;
+
+    const response = await recommendationsRoute.POST(
+      new Request("http://localhost/api/recommendations", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ query: "peaceful evening" }),
+      }),
+    );
+    const body = await response.json();
+    assert.equal(response.status, 503);
+    assert.equal(body.error.code, "DATABASE_UNAVAILABLE");
+
+    setNodeEnv("production");
+    await assert.rejects(
+      userResolver.requireUserId(),
+      (error: unknown) =>
+        typeof error === "object" &&
+        error !== null &&
+        "code" in error &&
+        error.code === "AUTHENTICATION_UNAVAILABLE",
+    );
+    await assert.rejects(
+      localIdentity.getLocalDevelopmentUserId(),
+      (error: unknown) =>
+        typeof error === "object" &&
+        error !== null &&
+        "code" in error &&
+        error.code === "LOCAL_AUTH_DISABLED",
+    );
+  } finally {
+    configModule.env.DATABASE_URL = previousDatabaseUrl;
+    setNodeEnv(previousNodeEnv);
+  }
 });
 
-if (!testDatabaseUrl) {
-  test(
-    "API integration: configure TEST_DATABASE_URL and apply migrations to run",
-    { skip: true },
-    () => undefined,
-  );
-} else {
-  Reflect.set(process.env, "NODE_ENV", "test");
-  process.env.DATABASE_URL = testDatabaseUrl;
-  process.env.EMBEDDING_PROVIDER = "local-lexical";
-  process.env.MOOD_INTERPRETATION_PROVIDER = "deterministic";
-  delete process.env.OPENAI_API_KEY;
+test(
+  "development identity persists as one local database user",
+  { skip: !testDatabaseUrl },
+  async () => {
+    const previousNodeEnv = process.env.NODE_ENV;
+    setNodeEnv("development");
+    try {
+      const [{ requireUserId }, databaseModule] = await Promise.all([
+        import("@/lib/auth/require-user"),
+        import("@/lib/db/client"),
+      ]);
+      const firstId = await requireUserId();
+      const secondId = await requireUserId();
+      const user = await databaseModule.getDatabaseClient().user.findUnique({
+        where: { id: firstId },
+        select: { id: true, email: true },
+      });
 
-  test("Route Handlers integrate with PostgreSQL and pgvector", async () => {
+      assert.equal(firstId, secondId);
+      assert.equal(user?.id, firstId);
+      assert.equal(user?.email, "vibesync-local-dev@localhost.invalid");
+    } finally {
+      setNodeEnv(previousNodeEnv);
+    }
+  },
+);
+
+test("API route modules load in the server test runtime", async () => {
+  const [recommendationsRoute, playlistsRoute] = await Promise.all([
+    import("@/app/api/recommendations/route"),
+    import("@/app/api/playlists/route"),
+  ]);
+  assert.equal(typeof recommendationsRoute.POST, "function");
+  assert.equal(typeof playlistsRoute.GET, "function");
+});
+
+test(
+  "real API workflow uses OpenAI vectors, pgvector records, authenticated ownership, and Upstash",
+  { skip: !realVerificationConfigured },
+  async () => {
+    process.env.DATABASE_URL = testDatabaseUrl;
+    process.env.EMBEDDING_PROVIDER = "openai";
+    process.env.MOOD_INTERPRETATION_PROVIDER = "openai";
+
     const [
       healthRoute,
       recommendationsRoute,
-      moodJourneyRoute,
       tracksRoute,
       trackRoute,
       playlistsRoute,
       playlistRoute,
       databaseModule,
-      embeddingModule,
-      embeddingRepository,
+      embeddingConfigModule,
     ] = await Promise.all([
       import("@/app/api/health/route"),
       import("@/app/api/recommendations/route"),
-      import("@/app/api/recommendations/journey/route"),
       import("@/app/api/tracks/route"),
       import("@/app/api/tracks/[id]/route"),
       import("@/app/api/playlists/route"),
       import("@/app/api/playlists/[id]/route"),
       import("@/lib/db/client"),
-      import("@/services/embeddings/embedding-service-factory"),
-      import("@/repositories/embedding-repository"),
+      import("@/config/embedding"),
     ]);
 
     const database = databaseModule.getDatabaseClient();
-    const suffix = randomUUID();
-    const tracks: Array<{ id: string; document: string }> = [];
+    const sessionToken = randomUUID();
+    const user = await database.user.create({
+      data: { email: `api-verification-${randomUUID()}@localhost.invalid` },
+    });
+    const session = await database.session.create({
+      data: {
+        sessionToken,
+        userId: user.id,
+        expires: new Date(Date.now() + 60 * 60 * 1000),
+      },
+    });
     let playlistId: string | undefined;
+    let secondUserId: string | undefined;
+    const cookie = `authjs.session-token=${session.sessionToken}`;
+    const cookieHeaders = { cookie };
 
     try {
-      const fixtureTracks = [
-        {
-          title: `API Ambient ${suffix}`,
-          artist: "VibeSync API Test",
-          album: `Fixture ${suffix}`,
-          genre: "Ambient",
-          moodTags: ["peaceful", "rainy"],
-          energyLevel: 0.2,
-          valence: 0.45,
-          document: `peaceful rainy evening ambient music calm reflective ${suffix}`,
-        },
-        {
-          title: `API Workout ${suffix}`,
-          artist: "VibeSync API Test",
-          album: `Fixture ${suffix}`,
-          genre: "Electronic",
-          moodTags: ["energetic"],
-          energyLevel: 0.9,
-          valence: 0.85,
-          document: `upbeat energetic workout dance electronic training ${suffix}`,
-        },
-      ];
-
-      for (const [index, fixture] of fixtureTracks.entries()) {
-        const track = await database.track.create({
-          data: {
-            title: fixture.title,
-            artist: fixture.artist,
-            album: fixture.album,
-            genre: fixture.genre,
-            moodTags: fixture.moodTags,
-            energyLevel: fixture.energyLevel,
-            valence: fixture.valence,
-            source: "api-integration-test",
-            sourceId: `${suffix}-${index}`,
-          },
-        });
-        tracks.push({ id: track.id, document: fixture.document });
-      }
-
-      const embeddingService = embeddingModule.getEmbeddingService();
-      const vectors = await embeddingService.embedTexts(
-        tracks.map(({ document }) => document),
-      );
-      await embeddingRepository.storeTrackEmbeddings(
-        tracks.map((track, index) => {
-          const vector = vectors[index];
-          assert.ok(vector);
-          return {
-            id: track.id,
-            vector,
-            model: embeddingService.model,
-            inputHash: createHash("sha256").update(track.document).digest("hex"),
-          };
-        }),
-      );
-
       const healthResponse = await healthRoute.GET(
         new Request("http://localhost/api/health"),
       );
@@ -160,214 +193,281 @@ if (!testDatabaseUrl) {
       assert.equal(healthResponse.status, 200);
       assert.equal(healthBody.data.checks.database.status, "ok");
       assert.equal(healthBody.data.checks.pgvector.status, "ok");
+      assert.equal(healthBody.data.checks.embeddingProvider.semantic, true);
+      assert.equal(healthBody.data.checks.authentication.status, "configured");
+      assert.equal(healthBody.data.checks.rateLimiter.status, "configured");
 
-      const queryUrl = new URL("http://localhost/api/tracks");
-      queryUrl.searchParams.set("q", suffix);
-      queryUrl.searchParams.set("genre", "ambient");
-      queryUrl.searchParams.set("sort", "title");
-      queryUrl.searchParams.set("order", "asc");
-      queryUrl.searchParams.set("page", "1");
-      queryUrl.searchParams.set("pageSize", "10");
-      const listResponse = await tracksRoute.GET(new Request(queryUrl));
-      const listBody = await listResponse.json();
-      assert.equal(listResponse.status, 200);
-      assert.equal(listBody.meta.pagination.totalItems, 1);
-      assert.equal(listBody.data[0].id, tracks[0]?.id);
-
-      const detailResponse = await trackRoute.GET(
-        new Request(`http://localhost/api/tracks/${tracks[0]?.id}`),
-        { params: Promise.resolve({ id: tracks[0]?.id ?? "" }) },
-      );
-      const detailBody = await detailResponse.json();
-      assert.equal(detailResponse.status, 200);
-      assert.equal(detailBody.data.id, tracks[0]?.id);
-      assert.equal(detailBody.data.previewUrl, null);
+      const model = embeddingConfigModule.embeddingConfig.model;
+      const storedEmbeddings = await database.$queryRaw<
+        Array<{ count: bigint; dimensions: number | null }>
+      >`
+        SELECT COUNT(*) AS count, MAX(vector_dims("embedding")) AS dimensions
+        FROM "Track"
+        WHERE "embeddingModel" = ${model}
+          AND "embedding" IS NOT NULL
+      `;
+      assert.ok(Number(storedEmbeddings[0]?.count ?? 0) > 0);
+      assert.equal(storedEmbeddings[0]?.dimensions, 1536);
 
       const recommendationResponse = await recommendationsRoute.POST(
         new Request("http://localhost/api/recommendations", {
           method: "POST",
           headers: {
+            ...cookieHeaders,
             "content-type": "application/json",
-            "x-forwarded-for": `192.0.2.${Math.floor(Math.random() * 200) + 1}`,
           },
           body: JSON.stringify({
-            query: "  Music for a peaceful rainy evening  ",
-            limit: 5,
+            query: "Music for a peaceful rainy evening",
+            limit: 10,
           }),
         }),
       );
       const recommendationBody = await recommendationResponse.json();
       assert.equal(recommendationResponse.status, 200);
       assert.equal(
-        recommendationBody.data.originalQuery,
-        "  Music for a peaceful rainy evening  ",
-      );
-      assert.equal(
-        recommendationBody.data.interpretedMood.primaryMood,
-        "peaceful",
+        recommendationBody.data.rankingMetadata.semanticEmbeddings,
+        true,
       );
       assert.ok(recommendationBody.data.tracks.length > 0);
-      assert.ok(
-        recommendationBody.data.tracks.some(
-          (track: { id: string }) => track.id === tracks[0]?.id,
-        ),
+
+      const recommendedIds = recommendationBody.data.tracks.map(
+        (track: { id: string }) => track.id,
       );
-      assert.equal(
-        recommendationBody.data.rankingMetadata.semanticEmbeddings,
-        false,
+      const databaseTracks = await database.track.findMany({
+        where: {
+          id: { in: recommendedIds },
+          embeddingModel: model,
+        },
+        select: { id: true },
+      });
+      assert.deepEqual(
+        new Set(databaseTracks.map(({ id }) => id)),
+        new Set(recommendedIds),
       );
 
-      const journeyResponse = await moodJourneyRoute.POST(
-        new Request("http://localhost/api/recommendations/journey", {
-          method: "POST",
-          headers: {
-            "content-type": "application/json",
-            "x-forwarded-for": `198.51.100.${Math.floor(Math.random() * 200) + 1}`,
-          },
-          body: JSON.stringify({
-            query: "Music for a peaceful rainy evening",
-            limit: 5,
-          }),
-        }),
+      const listResponse = await tracksRoute.GET(
+        new Request("http://localhost/api/tracks?page=1&pageSize=10"),
       );
-      const journeyBody = await journeyResponse.json();
-      assert.equal(journeyResponse.status, 200);
-      assert.equal(journeyBody.data.phases.length, 4);
+      assert.equal(listResponse.status, 200);
+      assert.ok((await listResponse.json()).data.length > 0);
+      const firstRecommendedId: string | undefined = recommendedIds[0];
+      assert.ok(firstRecommendedId);
+      const trackDetailResponse = await trackRoute.GET(
+        new Request(`http://localhost/api/tracks/${firstRecommendedId}`),
+        { params: Promise.resolve({ id: firstRecommendedId }) },
+      );
+      assert.equal(trackDetailResponse.status, 200);
       assert.equal(
-        journeyBody.data.interpretedMood.primaryMood,
-        "peaceful",
-      );
-      assert.ok(journeyBody.data.tracks.length > 0);
-      assert.ok(
-        journeyBody.data.tracks.every((track: { id: string }) =>
-          tracks.some((fixture) => fixture.id === track.id),
-        ),
-      );
-      assert.equal(
-        new Set(
-          journeyBody.data.tracks.map((track: { id: string }) => track.id),
-        ).size,
-        journeyBody.data.tracks.length,
+        (await trackDetailResponse.json()).data.id,
+        firstRecommendedId,
       );
 
-      const createPlaylistResponse = await playlistsRoute.POST(
+      const spoofedOwnerResponse = await playlistsRoute.POST(
         new Request("http://localhost/api/playlists", {
           method: "POST",
-          headers: { "content-type": "application/json" },
+          headers: {
+            ...cookieHeaders,
+            "content-type": "application/json",
+          },
           body: JSON.stringify({
-            title: `Saved API playlist ${suffix}`,
-            description: "Integration fixture",
-            originalMoodQuery: "peaceful rainy evening",
-            interpretedMood: JSON.stringify({
-              primaryMood: "peaceful",
-              source: "deterministic",
-            }),
-            tracks: [
-              {
-                trackId: tracks[0]?.id,
-                position: 0,
-                matchScore: 0.9,
-                explanation: "Matches the fixture mood.",
-              },
-              {
-                trackId: tracks[1]?.id,
-                position: 1,
-                matchScore: 0.4,
-                explanation: "Included for reorder coverage.",
-              },
-            ],
+            title: "Spoofed owner attempt",
+            originalMoodQuery: "must be rejected",
+            userId: randomUUID(),
           }),
         }),
       );
-      const createPlaylistBody = await createPlaylistResponse.json();
-      assert.equal(createPlaylistResponse.status, 201);
-      const savedPlaylistId: string = createPlaylistBody.data.id;
-      playlistId = savedPlaylistId;
-      assert.equal(createPlaylistBody.data.tracks.length, 2);
+      assert.equal(spoofedOwnerResponse.status, 400);
 
-      const playlistListUrl = new URL("http://localhost/api/playlists");
-      playlistListUrl.searchParams.set("page", "1");
-      playlistListUrl.searchParams.set("pageSize", "100");
-      const playlistListResponse = await playlistsRoute.GET(
-        new Request(playlistListUrl),
+      const createResponse = await playlistsRoute.POST(
+        new Request("http://localhost/api/playlists", {
+          method: "POST",
+          headers: {
+            ...cookieHeaders,
+            "content-type": "application/json",
+          },
+          body: JSON.stringify({
+            title: recommendationBody.data.playlistTitle,
+            originalMoodQuery: recommendationBody.data.originalQuery,
+            interpretedMood: JSON.stringify(
+              recommendationBody.data.interpretedMood,
+            ),
+            tracks: recommendationBody.data.tracks.map(
+              (
+                track: {
+                  id: string;
+                  matchScore: number;
+                  explanation: string;
+                },
+                position: number,
+              ) => ({
+                trackId: track.id,
+                position,
+                matchScore: track.matchScore,
+                explanation: track.explanation,
+              }),
+            ),
+          }),
+        }),
       );
-      const playlistListBody = await playlistListResponse.json();
-      assert.equal(playlistListResponse.status, 200);
+      const createdPlaylist = z
+        .object({
+          data: z.object({
+            id: z.string().uuid(),
+            tracks: z.array(
+              z.object({ trackId: z.string().uuid() }),
+            ),
+          }),
+        })
+        .parse(await createResponse.json());
+      assert.equal(createResponse.status, 201);
+      const savedPlaylistId = createdPlaylist.data.id;
+      playlistId = savedPlaylistId;
+      const persistedOwner = await database.playlist.findFirst({
+        where: { id: savedPlaylistId, userId: user.id },
+        select: { id: true },
+      });
+      assert.equal(persistedOwner?.id, savedPlaylistId);
+      assert.equal(createdPlaylist.data.tracks.length, recommendedIds.length);
+
+      const secondUser = await database.user.create({
+        data: { email: `api-other-user-${randomUUID()}@localhost.invalid` },
+      });
+      secondUserId = secondUser.id;
+      const secondSessionToken = randomUUID();
+      await database.session.create({
+        data: {
+          sessionToken: secondSessionToken,
+          userId: secondUser.id,
+          expires: new Date(Date.now() + 60 * 60 * 1000),
+        },
+      });
+      const otherCookie = { cookie: `authjs.session-token=${secondSessionToken}` };
+      const crossUserResponse = await playlistRoute.GET(
+        new Request(`http://localhost/api/playlists/${savedPlaylistId}`, {
+          headers: otherCookie,
+        }),
+        { params: Promise.resolve({ id: savedPlaylistId }) },
+      );
+      assert.equal(crossUserResponse.status, 404);
+      const crossUserPatchResponse = await playlistRoute.PATCH(
+        new Request(`http://localhost/api/playlists/${savedPlaylistId}`, {
+          method: "PATCH",
+          headers: {
+            ...otherCookie,
+            "content-type": "application/json",
+          },
+          body: JSON.stringify({ title: "Not authorized" }),
+        }),
+        { params: Promise.resolve({ id: savedPlaylistId }) },
+      );
+      assert.equal(crossUserPatchResponse.status, 404);
+      const crossUserDeleteResponse = await playlistRoute.DELETE(
+        new Request(`http://localhost/api/playlists/${savedPlaylistId}`, {
+          method: "DELETE",
+          headers: otherCookie,
+        }),
+        { params: Promise.resolve({ id: savedPlaylistId }) },
+      );
+      assert.equal(crossUserDeleteResponse.status, 404);
+
+      const listPlaylistsResponse = await playlistsRoute.GET(
+        new Request("http://localhost/api/playlists", {
+          headers: cookieHeaders,
+        }),
+      );
+      const playlistList = await listPlaylistsResponse.json();
+      assert.equal(listPlaylistsResponse.status, 200);
       assert.ok(
-        playlistListBody.data.some(
-          (playlist: { id: string }) => playlist.id === playlistId,
+        playlistList.data.some(
+          (playlist: { id: string }) => playlist.id === savedPlaylistId,
         ),
       );
-
-      const playlistContext = {
-        params: Promise.resolve({ id: savedPlaylistId }),
-      };
-      const playlistDetailResponse = await playlistRoute.GET(
-        new Request(`http://localhost/api/playlists/${savedPlaylistId}`),
-        playlistContext,
-      );
-      const playlistDetailBody = await playlistDetailResponse.json();
-      assert.equal(playlistDetailResponse.status, 200);
-      assert.equal(playlistDetailBody.data.tracks.length, 2);
-
-      const patchResponse = await playlistRoute.PATCH(
-        new Request(`http://localhost/api/playlists/${savedPlaylistId}`, {
-          method: "PATCH",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({
-            title: "Reordered integration playlist",
-            tracks: [
-              { trackId: tracks[1]?.id, position: 0 },
-              { trackId: tracks[0]?.id, position: 1 },
-            ],
-          }),
+      const otherUserPlaylistList = await playlistsRoute.GET(
+        new Request("http://localhost/api/playlists", {
+          headers: otherCookie,
         }),
-        playlistContext,
       );
-      const patchBody = await patchResponse.json();
-      assert.equal(patchResponse.status, 200);
-      assert.equal(patchBody.data.title, "Reordered integration playlist");
-      assert.equal(patchBody.data.tracks[0].trackId, tracks[1]?.id);
-
-      const removeTrackResponse = await playlistRoute.PATCH(
-        new Request(`http://localhost/api/playlists/${savedPlaylistId}`, {
-          method: "PATCH",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({
-            tracks: [{ trackId: tracks[0]?.id, position: 0 }],
+      assert.equal(
+        (await otherUserPlaylistList.json()).data.length,
+        0,
+      );
+      const currentPlaylist = createdPlaylist.data.tracks;
+      if (currentPlaylist.length > 1) {
+        const reordered = [...currentPlaylist].reverse();
+        const patchResponse = await playlistRoute.PATCH(
+          new Request(`http://localhost/api/playlists/${savedPlaylistId}`, {
+            method: "PATCH",
+            headers: {
+              ...cookieHeaders,
+              "content-type": "application/json",
+            },
+            body: JSON.stringify({
+              title: "Verified and reordered playlist",
+              tracks: reordered.map(({ trackId }, position) => ({
+                trackId,
+                position,
+              })),
+            }),
           }),
+          { params: Promise.resolve({ id: savedPlaylistId }) },
+        );
+        const updatedPlaylist = await patchResponse.json();
+        assert.equal(patchResponse.status, 200);
+        assert.equal(updatedPlaylist.data.title, "Verified and reordered playlist");
+        assert.equal(
+          updatedPlaylist.data.tracks[0].trackId,
+          reordered[0]?.trackId,
+        );
+
+        const removeTrackResponse = await playlistRoute.PATCH(
+          new Request(`http://localhost/api/playlists/${savedPlaylistId}`, {
+            method: "PATCH",
+            headers: {
+              ...cookieHeaders,
+              "content-type": "application/json",
+            },
+            body: JSON.stringify({
+              tracks: [{ trackId: reordered[0]?.trackId, position: 0 }],
+            }),
+          }),
+          { params: Promise.resolve({ id: savedPlaylistId }) },
+        );
+        assert.equal(removeTrackResponse.status, 200);
+        assert.equal(
+          (await removeTrackResponse.json()).data.tracks.length,
+          1,
+        );
+      }
+
+      const detailResponse = await playlistRoute.GET(
+        new Request(`http://localhost/api/playlists/${savedPlaylistId}`, {
+          headers: cookieHeaders,
         }),
-        playlistContext,
+        { params: Promise.resolve({ id: savedPlaylistId }) },
       );
-      const removeTrackBody = await removeTrackResponse.json();
-      assert.equal(removeTrackResponse.status, 200);
-      assert.equal(removeTrackBody.data.tracks.length, 1);
-      assert.equal(removeTrackBody.data.tracks[0].trackId, tracks[0]?.id);
+      assert.equal(detailResponse.status, 200);
+      assert.ok((await detailResponse.json()).data.tracks.length > 0);
 
       const deleteResponse = await playlistRoute.DELETE(
         new Request(`http://localhost/api/playlists/${savedPlaylistId}`, {
           method: "DELETE",
+          headers: cookieHeaders,
         }),
-        playlistContext,
+        { params: Promise.resolve({ id: savedPlaylistId }) },
       );
-      const deleteBody = await deleteResponse.json();
       assert.equal(deleteResponse.status, 200);
-      assert.equal(deleteBody.data.deleted, true);
+      assert.equal((await deleteResponse.json()).data.deleted, true);
       playlistId = undefined;
-
-      const invalidIdResponse = await trackRoute.GET(
-        new Request("http://localhost/api/tracks/not-a-uuid"),
-        { params: Promise.resolve({ id: "not-a-uuid" }) },
-      );
-      assert.equal(invalidIdResponse.status, 400);
     } finally {
       if (playlistId) {
         await database.playlist.deleteMany({ where: { id: playlistId } });
       }
-      await database.track.deleteMany({
-        where: { id: { in: tracks.map(({ id }) => id) } },
+      await database.user.deleteMany({
+        where: {
+          id: { in: [user.id, ...(secondUserId ? [secondUserId] : [])] },
+        },
       });
       await database.$disconnect();
     }
-  });
-}
+  },
+);

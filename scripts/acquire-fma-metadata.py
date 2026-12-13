@@ -1,6 +1,9 @@
 from hashlib import sha1
+from http.client import HTTPException
 from pathlib import Path
 from shutil import copyfileobj
+from time import sleep
+from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 from zipfile import ZipFile
 import os
@@ -18,6 +21,8 @@ METADATA_FILES = (
     "fma_metadata/echonest.csv",
     "fma_metadata/genres.csv",
 )
+MAX_DOWNLOAD_ATTEMPTS = 5
+RETRYABLE_HTTP_STATUSES = {408, 429, 500, 502, 503, 504}
 
 
 def file_sha1(path: Path) -> str:
@@ -45,23 +50,59 @@ def download_archive() -> None:
         print(f"Recovered and verified complete partial archive: {ARCHIVE}")
         return
 
-    offset = PARTIAL_ARCHIVE.stat().st_size if PARTIAL_ARCHIVE.exists() else 0
-    headers = {"Range": f"bytes={offset}-"} if offset else {}
-    request = Request(ARCHIVE_URL, headers=headers)
-    with urlopen(request, timeout=60) as response:
-        is_resuming = offset > 0 and response.status == 206
-        if offset and not is_resuming:
-            offset = 0
-        mode = "ab" if is_resuming else "wb"
-        received = offset
-        with PARTIAL_ARCHIVE.open(mode) as destination:
-            while chunk := response.read(1024 * 1024):
-                destination.write(chunk)
-                received += len(chunk)
-                if received // (50 * 1024 * 1024) != (received - len(chunk)) // (
-                    50 * 1024 * 1024
-                ):
-                    print(f"Downloaded {received // (1024 * 1024)} MiB")
+    for attempt in range(1, MAX_DOWNLOAD_ATTEMPTS + 1):
+        offset = PARTIAL_ARCHIVE.stat().st_size if PARTIAL_ARCHIVE.exists() else 0
+        headers = {"Range": f"bytes={offset}-"} if offset else {}
+        request = Request(ARCHIVE_URL, headers=headers)
+        try:
+            with urlopen(request, timeout=60) as response:
+                is_resuming = offset > 0 and response.status == 206
+                if offset and not is_resuming:
+                    offset = 0
+                mode = "ab" if is_resuming else "wb"
+                received = offset
+                with PARTIAL_ARCHIVE.open(mode) as destination:
+                    while chunk := response.read(1024 * 1024):
+                        destination.write(chunk)
+                        received += len(chunk)
+                        if received // (50 * 1024 * 1024) != (
+                            received - len(chunk)
+                        ) // (50 * 1024 * 1024):
+                            print(f"Downloaded {received // (1024 * 1024)} MiB")
+            break
+        except HTTPError as error:
+            if (
+                error.code not in RETRYABLE_HTTP_STATUSES
+                or attempt == MAX_DOWNLOAD_ATTEMPTS
+            ):
+                raise RuntimeError(
+                    f"FMA metadata download failed with HTTP {error.code}; "
+                    f"partial data is retained at {PARTIAL_ARCHIVE}."
+                ) from error
+            retry_after = error.headers.get("Retry-After")
+            delay = min(
+                int(retry_after)
+                if retry_after and retry_after.isdigit()
+                else 2 ** (attempt - 1),
+                60,
+            )
+            print(
+                f"Temporary HTTP {error.code}; retrying in {delay}s "
+                f"({attempt}/{MAX_DOWNLOAD_ATTEMPTS})."
+            )
+            sleep(delay)
+        except (URLError, TimeoutError, ConnectionError, HTTPException) as error:
+            if attempt == MAX_DOWNLOAD_ATTEMPTS:
+                raise RuntimeError(
+                    "FMA metadata download was interrupted after retries; "
+                    f"partial data is retained at {PARTIAL_ARCHIVE} and can be resumed."
+                ) from error
+            delay = min(2 ** (attempt - 1), 60)
+            print(
+                f"Temporary network failure; retrying in {delay}s "
+                f"({attempt}/{MAX_DOWNLOAD_ATTEMPTS})."
+            )
+            sleep(delay)
 
     actual = file_sha1(PARTIAL_ARCHIVE)
     if actual != EXPECTED_SHA1:

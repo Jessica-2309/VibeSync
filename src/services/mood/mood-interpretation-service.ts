@@ -6,6 +6,7 @@ import {
   type MoodInterpretation,
   type MoodProfile,
 } from "@/lib/mood/schema";
+import { summarizeError } from "@/lib/error-summary";
 import { DeterministicMoodInterpretationProvider } from "@/services/mood/deterministic-mood-interpretation-provider";
 import type { MoodInterpretationProvider } from "@/services/mood/mood-interpretation-provider";
 
@@ -47,8 +48,7 @@ export class MoodInterpretationService {
         throw error;
       }
       console.warn(
-        "[mood] Primary interpretation failed; using deterministic fallback.",
-        error,
+        `[mood] Primary interpretation failed (${summarizeError(error)}); using deterministic fallback.`,
       );
       const profile = MoodProfileSchema.parse(
         await this.fallbackProvider.interpret(input.data, options),

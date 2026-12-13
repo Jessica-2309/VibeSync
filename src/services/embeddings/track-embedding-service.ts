@@ -14,6 +14,7 @@ export function createTrackEmbeddingDocument(
     | "genre"
     | "releaseYear"
     | "duration"
+    | "tags"
     | "moodTags"
     | "energyLevel"
     | "valence"
@@ -35,6 +36,9 @@ export function createTrackEmbeddingDocument(
   }
   if (track.moodTags.length > 0) {
     lines.push(`Mood tags: ${track.moodTags.join(", ")}`);
+  }
+  if (track.tags.length > 0) {
+    lines.push(`Catalog tags: ${track.tags.join(", ")}`);
   }
   if (track.energyLevel !== null) {
     lines.push(`Measured energy (0-1): ${track.energyLevel}`);

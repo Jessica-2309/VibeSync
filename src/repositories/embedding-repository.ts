@@ -14,6 +14,7 @@ const trackEmbeddingSelect = {
   genre: true,
   releaseYear: true,
   duration: true,
+  tags: true,
   moodTags: true,
   energyLevel: true,
   valence: true,

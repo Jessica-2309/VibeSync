@@ -95,6 +95,7 @@ async function main(): Promise<void> {
     album: record.album,
     genre: record.genre,
     duration: record.duration,
+    tags: record.tags,
     moodTags: record.moodTags,
     energyLevel: record.energyLevel,
     valence: record.valence,

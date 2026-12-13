@@ -77,6 +77,47 @@ function cleanText(value: string | undefined): string | null {
   return value?.trim() || null;
 }
 
+export function parseFmaTags(value: string | undefined): string[] {
+  const raw = value?.trim();
+  if (!raw || raw === "[]") {
+    return [];
+  }
+
+  let values: unknown;
+  try {
+    values = JSON.parse(raw) as unknown;
+  } catch {
+    if (!raw.startsWith("[") || !raw.endsWith("]")) {
+      return [];
+    }
+
+    const quotedValues = raw.match(/'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"/g);
+    if (!quotedValues) {
+      return [];
+    }
+    values = quotedValues.map((tag) => {
+      const quote = tag[0];
+      return tag
+        .slice(1, -1)
+        .replace(/\\(['"\\])/g, "$1")
+        .replace(new RegExp(`\\\\${quote}`, "g"), quote);
+    });
+  }
+
+  if (!Array.isArray(values)) {
+    return [];
+  }
+
+  return [
+    ...new Set(
+      values
+        .filter((tag): tag is string => typeof tag === "string")
+        .map((tag) => tag.trim())
+        .filter((tag) => tag.length > 0 && tag.length <= 100),
+    ),
+  ].slice(0, 100);
+}
+
 export async function* readFmaCatalog(
   directory: string,
 ): AsyncGenerator<unknown> {
@@ -102,6 +143,7 @@ export async function* readFmaCatalog(
       genre: cleanText(track.track_genre_top),
       releaseYear: parseReleaseYear(track.album_date_released),
       duration: parseDuration(track.track_duration),
+      tags: parseFmaTags(track.track_tags),
       moodTags: [],
       energyLevel: parseNumber(feature?.echonest_audio_features_energy),
       valence: parseNumber(feature?.echonest_audio_features_valence),

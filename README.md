@@ -4,6 +4,32 @@ VibeSync is a mood-based music discovery app. The foundation, catalog ingestion,
 embedding pipeline, mood interpretation, hybrid recommendation engine, and API
 layer are implemented; live music-provider integrations are not.
 
+## Screenshots
+
+The screenshot below is from the local application. It shows the discovery
+interface only; it does not contain generated or mock recommendations.
+
+![VibeSync home page](./docs/screenshots/vibesync-home.png)
+
+## Features
+
+- Describe a mood or listening scene in natural language.
+- Interpret intent and retrieve real catalog records through pgvector.
+- Rank tracks with semantic and available metadata signals.
+- Create standard mixes or a four-phase Mood Journey.
+- Save, rename, reorder, remove tracks from, export, and delete playlists.
+- Use a persistent local developer identity in development and owner-scoped
+  OIDC accounts outside development.
+- Play previews and visit source pages only when catalog URLs exist.
+- Run locally without OIDC or Upstash; optional local AI fallbacks are clearly
+  labeled and lexical vectors are not semantic.
+
+## Technology
+
+Next.js App Router, React, TypeScript, Tailwind CSS, shadcn/ui, Lucide,
+PostgreSQL 17, pgvector, Prisma 7 with the PostgreSQL driver adapter, Zod,
+React Hook Form, and optional OpenAI embedding/mood-interpretation providers.
+
 ## Getting started
 
 1. Install Node.js 20.19+, 22.12+, or 24+.
@@ -17,6 +43,11 @@ layer are implemented; live music-provider integrations are not.
 
 Open [http://localhost:3000](http://localhost:3000).
 
+Local development does not require OIDC sign-in or Upstash. Recommendation and
+playlist APIs require a running, migrated PostgreSQL/pgvector database with
+catalog tracks; missing database or AI configuration is reported as an error,
+not replaced with fake tracks.
+
 ## Scripts
 
 - `npm run dev` — start the development server.
@@ -24,12 +55,15 @@ Open [http://localhost:3000](http://localhost:3000).
 - `npm start` — serve the production build.
 - `npm run lint` — run ESLint.
 - `npm run typecheck` — check TypeScript types.
+- `npm test` — run unit, ranking, API-support, and conditional DB tests.
+- `npm run test:e2e` — run Playwright UI and conditional real-DB flows.
 - `npm run db:up` — start the local PostgreSQL/pgvector container.
 - `npm run db:migrate` — apply development migrations.
 - `npm run db:generate` — regenerate the Prisma client.
 - `npm run db:migrate:deploy` — apply committed migrations outside development.
 - `npm run db:status` — show migration status.
 - `npm run db:studio` — open Prisma Studio.
+- `npm run auth:e2e-session` — provision a session in the isolated E2E database.
 
 ## Project structure
 
@@ -45,6 +79,30 @@ Open [http://localhost:3000](http://localhost:3000).
 - `scripts`, `public`, `tests` — project scripts, static assets, and tests.
 
 Path alias `@/*` resolves to `src/*`.
+
+## Architecture
+
+```mermaid
+flowchart LR
+  Browser[Next.js UI] --> Routes[Route Handlers]
+  Browser --> Auth[Auth.js OIDC]
+  Auth --> DB[(PostgreSQL + pgvector)]
+  Routes --> Services[Business services]
+  Routes --> Limits[Upstash rate limiter]
+  Services --> Mood[Mood interpreter]
+  Services --> Embeddings[Embedding provider]
+  Services --> Ranking[Compatibility and playlist ranking]
+  Services --> Repos[Repositories]
+  Repos --> DB
+  Catalog[Metadata ingestion scripts] --> DB
+  Embeddings --> DB
+```
+
+Route handlers validate requests and return a consistent response envelope.
+Services orchestrate interpretation, embeddings, retrieval, ranking, and
+playlist operations. Repositories own Prisma and parameterized vector SQL.
+Secrets and provider clients stay server-side; the browser talks only to the
+same-origin API.
 
 ## Database
 
@@ -71,13 +129,58 @@ The embedding field is Prisma `Unsupported("vector(1536)")`, not JSON or text.
 The track repository uses parameterized raw SQL to write vectors and order
 nearest tracks with pgvector cosine distance; an HNSW cosine index is created
 in the initial migration. `GET /api/health` reports database, pgvector, and
-embedding-provider readiness; `/api/health/db` remains an alias.
+embedding, authentication, and rate-limiter readiness;
+`/api/health/db` remains an alias.
+
+### Schema
+
+| Model | Purpose | Important constraints |
+| --- | --- | --- |
+| `Track` | Catalog metadata, source tags, measured audio fields, source/license attribution, embedding and cache metadata. | UUID primary key; unique `(title, artist, album)` and `(source, sourceId)`; `vector(1536)`; HNSW cosine index. |
+| `Playlist` | Saved query, mood metadata, owner, title, description, timestamps. | UUID primary key; nullable owner for legacy records; owner/creation index. |
+| `PlaylistTrack` | Ordered track membership, match score, explanation. | UUID primary key; cascading foreign keys; unique `(playlistId, trackId)` and `(playlistId, position)`. |
+| `User`, `Account`, `Session`, `VerificationToken` | Auth.js OIDC identities and database sessions. | Standard Prisma adapter models; cascading foreign keys. |
+
+New playlists are assigned to a server-resolved identity (the Auth.js session
+user outside development, or the fixed local developer user in development).
+Every playlist list/detail/update/delete operation is owner-scoped; clients
+cannot choose an owner ID. Pre-existing ownerless playlists remain in the
+database but are intentionally inaccessible until an explicit reviewed data
+migration assigns ownership.
+
+### Authentication and rate limiting
+
+When `NODE_ENV=development`, protected APIs use one fixed local developer
+identity, persisted in the configured database. No client-supplied ID, header,
+or query parameter can select that identity or impersonate another user. The
+navigation shows "Local development"; no OIDC credentials are needed.
+
+Auth.js OIDC and database sessions are still used in production and other
+non-development environments. Configure `AUTH_SECRET`, `AUTH_OIDC_ISSUER`,
+`AUTH_OIDC_CLIENT_ID`, and `AUTH_OIDC_CLIENT_SECRET`; the callback URL is
+`{NEXT_PUBLIC_APP_URL}/api/auth/callback/vibesync-oidc`. Missing production
+authentication configuration fails closed.
+
+When Upstash credentials are configured, recommendations use its shared
+10-requests-per-minute sliding window per user. Without credentials, only
+development falls back to an in-memory limiter: limits are per process, reset
+on restart, and do not coordinate across multiple instances. Production never
+uses this fallback and returns `503` if shared rate limiting is unavailable.
+Track browsing remains public; playlists stay owner-scoped in every mode.
+`/api/health` distinguishes development fallbacks from configured production
+services and continues to report actual database/pgvector failures.
+
+The Prisma definition and committed SQL migrations are under
+[`prisma/`](./prisma/). The initial SQL migration creates `vector` before
+creating the vector column and HNSW index.
 
 ## Music catalog ingestion
 
 The catalog pipeline uses the offline Free Music Archive (FMA) metadata
 snapshot and remains metadata-only; it does not download audio or fabricate
-measured track characteristics. The checked-in development sample is available
+measured track characteristics. Generic source tags are stored separately from
+`moodTags`, which remain empty unless the source explicitly provides mood data.
+The checked-in 200-track development sample is available
 without a third-party music API. See [data/README.md](./data/README.md) for
 source comparison, licensing and attribution, field limitations, and
 acquisition instructions.
@@ -99,6 +202,12 @@ using an input-fingerprinted checkpoint under ignored `data/state/`. It imports
 metadata only; it retains per-track license labels and leaves unavailable mood,
 artwork, external-track, and preview data unset.
 
+To regenerate the curated sample after acquiring the official metadata, run
+`npm run catalog:sample:build`. It selects 200 unique records with attribution,
+share-alike, CC0, or public-domain recording labels and excludes noncommercial,
+no-derivatives, and unclear labels. See [`data/README.md`](./data/README.md)
+for the source citation and license details.
+
 ## Embeddings
 
 The semantic provider is OpenAI `text-embedding-3-small`: its default 1,536
@@ -119,9 +228,9 @@ enabled in production. Its model ID is stored with each vector; searches only
 compare vectors made by the same model. Add a key and rerun generation to
 replace fallback vectors.
 
-Track documents contain only available title, artist, album, genre, year, mood
-tags, duration, popularity, and measured acoustic/audio fields. Missing values
-are omitted, and no mood or atmosphere labels are inferred. SHA-256 input hashes
+Track documents contain only available title, artist, album, genre, year,
+source tags, mood tags, duration, popularity, and measured acoustic/audio
+fields. Missing values are omitted, and no mood or atmosphere labels are inferred. SHA-256 input hashes
 and model IDs are stored beside the pgvector value so unchanged tracks are
 cached while metadata or model changes trigger re-embedding.
 
@@ -136,6 +245,37 @@ track generation. The vector search repository filters by that stored model
 ID. The generation script processes all eligible database tracks in bounded
 batches; rerunning it safely skips vectors whose model and document hash still
 match.
+
+### Local database-backed verification
+
+The local API identity and in-memory limiter need no external auth services.
+Database-backed tests and the Playwright save/edit/delete flow require an
+isolated migrated test database, imported catalog, and embeddings generated
+with the same provider/model selected by the app. OpenAI is optional; without
+it, development uses clearly labeled lexical vectors (not semantic search).
+For local testing, use PowerShell:
+
+```powershell
+npm run db:up
+docker compose exec -T db createdb -U vibesync vibesync_test
+$env:TEST_DATABASE_URL = "postgresql://vibesync:vibesync_dev_password@localhost:5432/vibesync_test?schema=public"
+$developmentDatabaseUrl = "postgresql://vibesync:vibesync_dev_password@localhost:5432/vibesync?schema=public"
+try {
+  $env:DATABASE_URL = $env:TEST_DATABASE_URL
+  npm run db:migrate:deploy
+  npm run catalog:import:sample
+  npm run embeddings:generate
+} finally {
+  $env:DATABASE_URL = $developmentDatabaseUrl
+}
+npm test
+npm run test:e2e
+```
+
+If the test database has real OpenAI embeddings, configure `OPENAI_API_KEY`
+before generating them and running tests. The optional OIDC/Upstash integration
+test remains gated on those services; ordinary local API and browser testing
+does not require them. Never point tests at a production or personal database.
 
 ## Mood interpretation
 
@@ -224,22 +364,113 @@ one. API keys are read only by server-side services and never returned.
 | `POST /api/recommendations/journey` | Returns a four-phase, pgvector-backed mood journey with ranked tracks and phase metadata. Uses the same query schema, rate limit, and 1–20 track limit. |
 | `GET /api/tracks` | Paginated catalog. Supports `page`, `pageSize`, `q` (or `search`), `genre`, `sort` (`title`, `artist`, `releaseYear`, `popularity`, `createdAt`), and `order` (`asc`, `desc`). |
 | `GET /api/tracks/:id` | Returns public track metadata without embedding vectors or internal cache hashes. |
-| `GET /api/playlists` | Paginated saved playlists with track counts. |
-| `POST /api/playlists` | Saves a playlist and ordered track references. |
-| `GET /api/playlists/:id` | Returns a saved playlist and its ordered tracks. |
+| `GET /api/playlists` | Current identity's paginated saved playlists with track counts. |
+| `POST /api/playlists` | Saves a playlist owned by the server-resolved identity. |
+| `GET /api/playlists/:id` | Returns the current identity's playlist and ordered tracks. |
 | `PATCH /api/playlists/:id` | Updates `title`, `description`, and/or the ordered retained `tracks` list (`trackId`, `position`). Omitted existing tracks are removed; new or unknown tracks are rejected. |
 | `DELETE /api/playlists/:id` | Deletes a saved playlist. |
-| `GET /api/health` | Reports application, database, pgvector, and embedding-provider health without exposing credentials. `/api/health/db` remains an alias. |
+| `GET /api/health` | Reports application, database, pgvector, embedding, authentication, and rate-limiter health without exposing credentials. `/api/health/db` remains an alias. |
 
-Recommendation requests have a process-local limit of 10 per minute per
-forwarded client address, and route handlers have a bounded response timeout.
-The OpenAI providers receive the timeout abort signal. In-memory rate limiting
-is best-effort for a single server instance; multi-instance deployments should
-use a shared limiter and ensure forwarded-IP headers are set by a trusted
-proxy.
+In development, recommendation requests use the fixed local identity and the
+in-memory limiter when Upstash is absent. Outside development they require
+Auth.js and the shared limiter. Endpoint integration verification uses actual
+database catalog rows; OpenAI vectors and production-like OIDC/Upstash tests
+are separately gated by their real service credentials.
 
-Endpoint integration tests seed uniquely identified fixture tracks and
-pgvector embeddings in a dedicated migrated database, then remove only those
-fixtures. Set `TEST_DATABASE_URL` to that database to enable the PostgreSQL
-integration test. Without it, `npm test` runs the unit/API-support tests and
-reports the database integration test as skipped.
+## API reference
+
+The endpoint table above is a quick index. Request/response fields, examples,
+validation limits, error codes, and pagination details are in
+[`docs/API.md`](./docs/API.md).
+
+## Deployment
+
+### Recommended initial hosting
+
+- **Next.js:** Vercel, using its Next.js framework support and Node.js runtime.
+- **PostgreSQL:** Neon, using a TLS-enabled connection string and its supported
+  `pgvector` extension. Neon documents `CREATE EXTENSION vector` and supports
+  pgvector on its plans. Enable the extension in the exact database before
+  applying migrations. See [Neon pgvector
+  docs](https://neon.com/docs/extensions/pgvector) and [Vercel's Next.js
+  docs](https://vercel.com/docs/frameworks/full-stack/nextjs).
+- **Rate limiting:** Upstash Redis REST, configured with its HTTPS URL and
+  access token.
+
+Other Node.js hosts and managed PostgreSQL providers can work, but confirm
+support for the `vector` extension, HNSW index creation, TLS, and the required
+vector dimension first. The local Docker Compose file is for development only.
+
+### Production configuration and release order
+
+1. Provision managed PostgreSQL and enable pgvector:
+
+   ```sql
+   CREATE EXTENSION IF NOT EXISTS vector;
+   ```
+
+2. Configure Auth.js OIDC and Upstash Redis. Set `AUTH_SECRET`,
+   `AUTH_OIDC_ISSUER`, `AUTH_OIDC_CLIENT_ID`, `AUTH_OIDC_CLIENT_SECRET`,
+   `UPSTASH_REDIS_REST_URL`, and `UPSTASH_REDIS_REST_TOKEN` in the host's
+   secret manager. Register
+   `{NEXT_PUBLIC_APP_URL}/api/auth/callback/vibesync-oidc` with the OIDC
+   provider.
+3. Set server-side `DATABASE_URL` to the provider's TLS-enabled connection
+   string. Prefer the provider's pooled URL for serverless deployments,
+   following its transaction-pooling compatibility guidance. Set
+   `OPENAI_API_KEY` in the host's secret manager if real semantic embeddings
+   and LLM mood interpretation are required. Never prefix secrets with
+   `NEXT_PUBLIC_`.
+4. Configure `NEXT_PUBLIC_APP_URL` to the deployed origin. Keep
+   `TEST_DATABASE_URL` confined to CI and use a separate disposable database.
+5. Build and apply migrations in a controlled deployment job:
+
+   ```sh
+   npm ci
+   npm run db:migrate:deploy
+   npm run build
+   ```
+
+   Production refuses the development-only lexical embedding fallback. Check
+   `GET /api/health` after deploy.
+6. Acquire, validate, and import FMA metadata on a trusted one-off runner; then
+   run `npm run embeddings:generate`. This calls the configured embedding
+   provider and may incur costs. Do not put catalog downloads, imports, or
+   full-catalog embedding generation in a web request or build step.
+
+Vercel and Neon are a recommended starting point, not a claim that this
+repository has been deployed or load-tested there. Configure database
+connection pooling, backups, region proximity, function limits, and observability
+for the selected plan. See [Next.js self-hosting
+guidance](https://nextjs.org/docs/app/guides/self-hosting) for compatible
+Node.js alternatives.
+
+## Known limitations
+
+- Production Auth.js/Upstash integrations need external OIDC and Redis
+  configuration and have not been live-verified here. Local development uses
+  its fixed database user and process-local limiter.
+- Legacy playlists without `userId` are intentionally hidden and need a
+  reviewed ownership migration if they must be retained for individual users.
+- Without OpenAI credentials in development, embeddings are lexical feature
+  vectors and do not provide semantic search. Production refuses this mode.
+- The FMA sample is small and lacks controlled mood tags. Full-source FMA is a
+  historical metadata snapshot; per-recording audio licenses vary.
+- Database-backed ingestion, vector retrieval, and playlist CRUD require
+  PostgreSQL/pgvector and a populated catalog. Semantic retrieval additionally
+  requires real embeddings and an OpenAI key; production auth/rate limits
+  require OIDC and Upstash. These have not been live-verified in this
+  environment.
+- No live music-provider integrations or background job queue are included.
+
+## Future improvements
+
+- Add abuse protection for non-AI write endpoints and production observability.
+- Add database-backed CI and real-browser E2E runs using an isolated test
+  database and provisioned auth session.
+- Benchmark pgvector recall/latency and query plans at representative catalog
+  sizes; tune HNSW and pool settings from measured results.
+- Add observability for provider latency, DB pool saturation, and recommendation
+  quality, with privacy-aware retention.
+- Add reviewed, licensed metadata sources for richer artwork, previews, and
+  mood labels.
