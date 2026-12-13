@@ -5,7 +5,6 @@ const port = Number(process.env.E2E_PORT ?? 3100);
 const baseURL = process.env.E2E_BASE_URL ?? `http://localhost:${port}`;
 const testDatabaseUrl = process.env.TEST_DATABASE_URL;
 const chromiumExecutable = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH;
-const openAiConfigured = Boolean(testDatabaseUrl && process.env.OPENAI_API_KEY);
 
 function postgresDatabaseIdentity(connectionString: string): string | null {
   try {
@@ -72,10 +71,6 @@ export default defineConfig({
     reuseExistingServer: !process.env.CI && !testDatabaseUrl,
     timeout: 120_000,
     env: {
-      EMBEDDING_PROVIDER: openAiConfigured ? "openai" : "local-lexical",
-      MOOD_INTERPRETATION_PROVIDER: openAiConfigured
-        ? "openai"
-        : "deterministic",
       ...(testDatabaseUrl ? { DATABASE_URL: testDatabaseUrl } : {}),
     },
   },

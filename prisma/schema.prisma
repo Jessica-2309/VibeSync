@@ -33,7 +33,7 @@ model Track {
   licenseUrl         String?
   embeddingModel     String?                      @db.VarChar(100)
   embeddingInputHash String?                      @db.Char(64)
-  embedding          Unsupported("vector(1536)")?
+  embedding          Unsupported("vector(384)")?
   createdAt          DateTime                     @default(now()) @db.Timestamptz(3)
   updatedAt          DateTime                     @default(now()) @updatedAt @db.Timestamptz(3)
   playlistTracks     PlaylistTrack[]

@@ -11,8 +11,6 @@ with mock data or fallback success responses.
 - Docker Compose and Python 3 for local PostgreSQL/FMA acquisition.
 - Chromium for Playwright E2E tests (`npx playwright install chromium`).
 - A disposable PostgreSQL database with pgvector for database-backed tests.
-- OpenAI credentials for semantic embeddings (optional; local lexical fallback
-  is non-semantic).
 
 ## Local workflow
 
@@ -43,9 +41,9 @@ with mock data or fallback success responses.
 explained skip when `TEST_DATABASE_URL` is not configured. Local development
 uses the persisted local identity and in-memory rate limiter, so OIDC and
 Upstash are not required. Point `TEST_DATABASE_URL` at a disposable database,
-apply migrations, import the sample, and generate embeddings with the provider
-selected for the app. Add OpenAI credentials only when testing real semantic
-embeddings. OIDC/Upstash integration remains optional and production-specific.
+apply migrations, import the sample, and generate semantic embeddings locally.
+The first embedding run downloads and caches the model; no AI API credentials
+are used. OIDC/Upstash integration remains optional and production-specific.
 Never point automated tests at production or a personal database containing
 user data.
 
@@ -59,8 +57,7 @@ with `npx playwright install chromium`.
 - Keep API handlers thin; put business behavior in services and persistence in
   repositories.
 - Validate untrusted input with Zod. Parameterize all SQL. Restrict catalog
-  URLs to HTTP(S), and do not render placeholder tracks or claim lexical
-  embeddings are semantic.
+  URLs to HTTP(S), and do not render placeholder tracks or synthetic vectors.
 - Keep secrets server-side. Do not add credentials to commits, screenshots,
   logs, fixtures, or example API payloads.
 - Use only catalog-backed tracks and source-supported metadata. Preserve

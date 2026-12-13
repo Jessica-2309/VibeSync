@@ -21,14 +21,14 @@ interface only; it does not contain generated or mock recommendations.
 - Use a persistent local developer identity in development and owner-scoped
   OIDC accounts outside development.
 - Play previews and visit source pages only when catalog URLs exist.
-- Run locally without OIDC or Upstash; optional local AI fallbacks are clearly
-  labeled and lexical vectors are not semantic.
+- Run locally without OIDC or Upstash; embedding and mood interpretation run
+  locally without paid AI APIs.
 
 ## Technology
 
 Next.js App Router, React, TypeScript, Tailwind CSS, shadcn/ui, Lucide,
 PostgreSQL 17, pgvector, Prisma 7 with the PostgreSQL driver adapter, Zod,
-React Hook Form, and optional OpenAI embedding/mood-interpretation providers.
+React Hook Form, and local semantic embeddings with Transformers.js.
 
 ## Getting started
 
@@ -123,9 +123,9 @@ The Compose service persists data in the `vibesync_postgres_data` volume.
 
 The initial catalog identity constraint is `(title, artist, album)`, with an
 empty album string used when album metadata is unavailable. Track embeddings
-use pgvector `vector(1536)`, sized for OpenAI `text-embedding-3-small`.
+use pgvector `vector(384)`, sized for the local all-MiniLM-L6-v2 model.
 
-The embedding field is Prisma `Unsupported("vector(1536)")`, not JSON or text.
+The embedding field is Prisma `Unsupported("vector(384)")`, not JSON or text.
 The track repository uses parameterized raw SQL to write vectors and order
 nearest tracks with pgvector cosine distance; an HNSW cosine index is created
 in the initial migration. `GET /api/health` reports database, pgvector, and
@@ -136,7 +136,7 @@ embedding, authentication, and rate-limiter readiness;
 
 | Model | Purpose | Important constraints |
 | --- | --- | --- |
-| `Track` | Catalog metadata, source tags, measured audio fields, source/license attribution, embedding and cache metadata. | UUID primary key; unique `(title, artist, album)` and `(source, sourceId)`; `vector(1536)`; HNSW cosine index. |
+| `Track` | Catalog metadata, source tags, measured audio fields, source/license attribution, embedding and cache metadata. | UUID primary key; unique `(title, artist, album)` and `(source, sourceId)`; `vector(384)`; HNSW cosine index. |
 | `Playlist` | Saved query, mood metadata, owner, title, description, timestamps. | UUID primary key; nullable owner for legacy records; owner/creation index. |
 | `PlaylistTrack` | Ordered track membership, match score, explanation. | UUID primary key; cascading foreign keys; unique `(playlistId, trackId)` and `(playlistId, position)`. |
 | `User`, `Account`, `Session`, `VerificationToken` | Auth.js OIDC identities and database sessions. | Standard Prisma adapter models; cascading foreign keys. |
@@ -210,23 +210,14 @@ for the source citation and license details.
 
 ## Embeddings
 
-The semantic provider is OpenAI `text-embedding-3-small`: its default 1,536
-dimensions match the existing pgvector column, and OpenAI lists it at $0.02 per
-million input tokens. OpenAI reports 62.3% MTEB performance for this model
-versus 64.6% for `text-embedding-3-large` at $0.13 per million tokens; the
-small model is the practical initial choice for this catalog. See the [model
-documentation](https://developers.openai.com/api/docs/models/text-embedding-3-small)
-and [embedding guide](https://developers.openai.com/api/docs/guides/embeddings).
-Actual latency depends on network and API load; track documents are sent in
-batches to reduce request overhead. The SDK retries rate limits and transient
-API failures.
-
-Set `OPENAI_API_KEY` in `.env` for real semantic vectors. With no key in
-development, the service explicitly logs that it selected a deterministic
-lexical feature-hashing fallback. That fallback is not semantic and is never
-enabled in production. Its model ID is stored with each vector; searches only
-compare vectors made by the same model. Add a key and rerun generation to
-replace fallback vectors.
+VibeSync uses Transformers.js and the `Xenova/all-MiniLM-L6-v2` ONNX model.
+Inference runs locally with mean pooling and L2 normalization, producing
+genuine 384-dimensional semantic embeddings without an OpenAI API key or
+charges. The model is downloaded and cached on first use; subsequent
+embedding generation and mood searches run locally. The model ID is stored
+with each vector, and searches compare only vectors made by that model.
+PostgreSQL stores vectors as pgvector `vector(384)` and uses an HNSW cosine
+index.
 
 Track documents contain only available title, artist, album, genre, year,
 source tags, mood tags, duration, popularity, and measured acoustic/audio
@@ -240,19 +231,17 @@ npm run embeddings:generate
 npm test
 ```
 
-`EmbeddingService.embedQuery()` uses the same configured provider/model as
-track generation. The vector search repository filters by that stored model
-ID. The generation script processes all eligible database tracks in bounded
-batches; rerunning it safely skips vectors whose model and document hash still
-match.
+`EmbeddingService.embedQuery()` uses the same local model as track generation.
+The vector search repository filters by that stored model ID. The generation
+script processes all eligible database tracks in bounded batches; rerunning it
+safely skips vectors whose model and document hash still match.
 
 ### Local database-backed verification
 
 The local API identity and in-memory limiter need no external auth services.
 Database-backed tests and the Playwright save/edit/delete flow require an
 isolated migrated test database, imported catalog, and embeddings generated
-with the same provider/model selected by the app. OpenAI is optional; without
-it, development uses clearly labeled lexical vectors (not semantic search).
+with the local Transformers.js model.
 For local testing, use PowerShell:
 
 ```powershell
@@ -272,28 +261,20 @@ npm test
 npm run test:e2e
 ```
 
-If the test database has real OpenAI embeddings, configure `OPENAI_API_KEY`
-before generating them and running tests. The optional OIDC/Upstash integration
-test remains gated on those services; ordinary local API and browser testing
-does not require them. Never point tests at a production or personal database.
+The optional OIDC/Upstash integration test remains gated on those services;
+ordinary local API and browser testing does not require them. Never point
+tests at a production or personal database.
 
 ## Mood interpretation
 
 `MoodInterpretationService` converts a validated natural-language description
-into a Zod-validated mood profile. It uses OpenAI's Responses API with
-`gpt-6-luna` structured output when configured. OpenAI currently lists this
-focused model at $0.10 per million input tokens and $0.50 per million output
-tokens, with structured outputs supported. The model receives no tools and is
-instructed only to interpret intent; it does not select tracks. The separate
-embedding service handles vectors and vector search.
-
-Without an API key, or if the LLM fails or returns invalid data, a deterministic
-keyword/context interpreter is used. Responses include a `source` field so
-callers can distinguish `llm` from `deterministic`; failures are logged rather
-than silently hidden. Low-confidence or unrecognized descriptions return an
-ambiguous profile with nullable energy/valence and a clarifying question.
-Input validation errors are returned to the caller, not converted into a
-success-shaped fallback.
+into a Zod-validated mood profile. It uses a deterministic local
+keyword/context interpreter; it does not need API credentials or send mood
+descriptions to an external service. The separate Transformers.js embedding
+service handles vectors and semantic search. Low-confidence or unrecognized
+descriptions return an ambiguous profile with nullable energy/valence and a
+clarifying question. Input validation errors are returned to the caller, not
+converted into a success-shaped fallback.
 
 ## Recommendation engine
 
@@ -322,16 +303,15 @@ same ranking engine. Track IDs are deduplicated across phases and artist
 repetition is limited where viable. Empty phases are allowed when the catalog
 does not contain suitable records; no tracks are synthesized. Journey phase
 metadata is stored with saved playlists in the existing `interpretedMood`
-field, so this feature does not require a schema migration. With the local
-lexical embedding fallback, retrieval remains explicitly non-semantic.
+field, so this feature does not require a schema migration. Its phase prompts
+use the same local semantic model as regular recommendations.
 
 Run `npm run recommendations:evaluate` to evaluate the ten checked-in query
 scenarios against the actual local FMA sample. It writes
-`reports/recommendation-evaluation.md`. This offline run uses deterministic
-local lexical vectors and in-memory cosine retrieval, not semantic embeddings
-or pgvector; its metadata-fit comparison is only a proxy, not a relevance
-judgment. The sample has no mood tags, so mood-tag and context matching cannot
-be validated from it.
+`reports/recommendation-evaluation.md`. This offline run uses the same local
+semantic embedding model and in-memory cosine retrieval; its metadata-fit
+comparison is only a proxy, not a relevance judgment. The sample has no mood
+tags, so mood-tag and context matching cannot be validated from it.
 
 ## Frontend
 
@@ -374,8 +354,8 @@ one. API keys are read only by server-side services and never returned.
 In development, recommendation requests use the fixed local identity and the
 in-memory limiter when Upstash is absent. Outside development they require
 Auth.js and the shared limiter. Endpoint integration verification uses actual
-database catalog rows; OpenAI vectors and production-like OIDC/Upstash tests
-are separately gated by their real service credentials.
+database catalog rows; production-like OIDC/Upstash tests are separately
+gated by their real service credentials.
 
 ## API reference
 
@@ -417,10 +397,9 @@ vector dimension first. The local Docker Compose file is for development only.
    provider.
 3. Set server-side `DATABASE_URL` to the provider's TLS-enabled connection
    string. Prefer the provider's pooled URL for serverless deployments,
-   following its transaction-pooling compatibility guidance. Set
-   `OPENAI_API_KEY` in the host's secret manager if real semantic embeddings
-   and LLM mood interpretation are required. Never prefix secrets with
-   `NEXT_PUBLIC_`.
+   following its transaction-pooling compatibility guidance. The local ONNX
+   model runs inside the Node.js application and requires no paid embedding or
+   mood-interpretation API. Never prefix secrets with `NEXT_PUBLIC_`.
 4. Configure `NEXT_PUBLIC_APP_URL` to the deployed origin. Keep
    `TEST_DATABASE_URL` confined to CI and use a separate disposable database.
 5. Build and apply migrations in a controlled deployment job:
@@ -431,11 +410,10 @@ vector dimension first. The local Docker Compose file is for development only.
    npm run build
    ```
 
-   Production refuses the development-only lexical embedding fallback. Check
-   `GET /api/health` after deploy.
+   Check `GET /api/health` after deploy.
 6. Acquire, validate, and import FMA metadata on a trusted one-off runner; then
-   run `npm run embeddings:generate`. This calls the configured embedding
-   provider and may incur costs. Do not put catalog downloads, imports, or
+   run `npm run embeddings:generate`. The local model is downloaded once and
+   cached by Transformers.js. Do not put catalog downloads, imports, or
    full-catalog embedding generation in a web request or build step.
 
 Vercel and Neon are a recommended starting point, not a claim that this
@@ -452,14 +430,12 @@ Node.js alternatives.
   its fixed database user and process-local limiter.
 - Legacy playlists without `userId` are intentionally hidden and need a
   reviewed ownership migration if they must be retained for individual users.
-- Without OpenAI credentials in development, embeddings are lexical feature
-  vectors and do not provide semantic search. Production refuses this mode.
 - The FMA sample is small and lacks controlled mood tags. Full-source FMA is a
   historical metadata snapshot; per-recording audio licenses vary.
 - Database-backed ingestion, vector retrieval, and playlist CRUD require
-  PostgreSQL/pgvector and a populated catalog. Semantic retrieval additionally
-  requires real embeddings and an OpenAI key; production auth/rate limits
-  require OIDC and Upstash. These have not been live-verified in this
+  PostgreSQL/pgvector and a populated catalog. Semantic retrieval requires
+  locally generated embeddings; production auth/rate limits require OIDC and
+  Upstash. These have not been live-verified in this
   environment.
 - No live music-provider integrations or background job queue are included.
 

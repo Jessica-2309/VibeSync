@@ -1,11 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
-import { APIError } from "openai";
 import { z } from "zod";
 import { Prisma } from "@/generated/prisma/client";
 import { DatabaseConfigurationError } from "@/lib/db/client";
-import { summarizeError } from "@/lib/error-summary";
-import { EmbeddingProviderConfigurationError } from "@/services/embeddings/embedding-provider-factory";
 import { MoodInputValidationError } from "@/services/mood/mood-interpretation-service";
 
 export class ApiError extends Error {
@@ -62,41 +59,6 @@ function asApiError(error: unknown): ApiError {
   }
   if (error instanceof DatabaseConfigurationError) {
     return new ApiError(503, "DATABASE_UNAVAILABLE", "Database is not configured.");
-  }
-  if (error instanceof EmbeddingProviderConfigurationError) {
-    return new ApiError(
-      503,
-      "EMBEDDING_PROVIDER_UNAVAILABLE",
-      error.message,
-    );
-  }
-  if (error instanceof APIError) {
-    if (error.status === 401 || error.status === 403) {
-      return new ApiError(
-        503,
-        "OPENAI_AUTHENTICATION_FAILED",
-        "OpenAI credentials are invalid or lack permission for this request.",
-      );
-    }
-    if (error.status === 429) {
-      return new ApiError(
-        503,
-        "OPENAI_QUOTA_OR_RATE_LIMIT",
-        "OpenAI quota or rate limits are currently preventing recommendations. Check OpenAI billing and rate limits.",
-      );
-    }
-    if (error.status === undefined || error.status >= 500) {
-      return new ApiError(
-        503,
-        "OPENAI_UNAVAILABLE",
-        "OpenAI is temporarily unavailable. Please try again.",
-      );
-    }
-    return new ApiError(
-      502,
-      "OPENAI_REQUEST_REJECTED",
-      "OpenAI rejected the request. Check the configured model and API settings.",
-    );
   }
   if (error instanceof z.ZodError) {
     return new ApiError(400, "VALIDATION_ERROR", "Request validation failed.", error.issues);
@@ -216,9 +178,6 @@ export async function handleApiRequest<T>(
   } catch (caught) {
     const error = asApiError(caught);
     const status = timedOut ? 504 : error.status;
-    if (caught instanceof APIError) {
-      console.warn(`[api] Upstream provider request failed: ${summarizeError(caught)}`);
-    }
     logApiEvent(
       status >= 500 ? "error" : "warn",
       "api.request.failed",

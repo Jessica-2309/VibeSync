@@ -45,7 +45,6 @@ export async function GET(request: Request) {
 
     const infrastructureAvailable =
       database.status === "ok" && pgvector.status === "ok";
-    const providerAvailable = embeddingProvider.status !== "unconfigured";
     const securityAvailable =
       authentication.status !== "unavailable" &&
       rateLimiter.status !== "unavailable";
@@ -53,8 +52,8 @@ export async function GET(request: Request) {
       authentication.status === "development-fallback" ||
       rateLimiter.status === "development-fallback";
     const status =
-      infrastructureAvailable && providerAvailable && securityAvailable
-        ? embeddingProvider.status === "fallback" || developmentFallback
+      infrastructureAvailable && securityAvailable
+        ? developmentFallback
           ? "degraded"
           : "ok"
         : "unhealthy";
@@ -72,9 +71,7 @@ export async function GET(request: Request) {
         },
       },
       status:
-        infrastructureAvailable && providerAvailable && securityAvailable
-          ? 200
-          : 503,
+        infrastructureAvailable && securityAvailable ? 200 : 503,
     };
   });
 }

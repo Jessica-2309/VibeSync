@@ -41,7 +41,6 @@ function setNodeEnv(value: string | undefined): void {
 
 const realVerificationConfigured = Boolean(
   testDatabaseUrl &&
-    process.env.OPENAI_API_KEY &&
     process.env.AUTH_SECRET &&
     process.env.AUTH_SECRET.length >= 32 &&
     process.env.AUTH_OIDC_ISSUER &&
@@ -141,13 +140,10 @@ test("API route modules load in the server test runtime", async () => {
 });
 
 test(
-  "real API workflow uses OpenAI vectors, pgvector records, authenticated ownership, and Upstash",
+  "real API workflow uses local semantic vectors, pgvector records, authenticated ownership, and Upstash",
   { skip: !realVerificationConfigured },
   async () => {
     process.env.DATABASE_URL = testDatabaseUrl;
-    process.env.EMBEDDING_PROVIDER = "openai";
-    process.env.MOOD_INTERPRETATION_PROVIDER = "openai";
-
     const [
       healthRoute,
       recommendationsRoute,
@@ -207,7 +203,7 @@ test(
           AND "embedding" IS NOT NULL
       `;
       assert.ok(Number(storedEmbeddings[0]?.count ?? 0) > 0);
-      assert.equal(storedEmbeddings[0]?.dimensions, 1536);
+      assert.equal(storedEmbeddings[0]?.dimensions, 384);
 
       const recommendationResponse = await recommendationsRoute.POST(
         new Request("http://localhost/api/recommendations", {

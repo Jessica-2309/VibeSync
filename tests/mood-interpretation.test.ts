@@ -113,19 +113,9 @@ test("rejects empty and overlong input instead of falling back", async () => {
   );
 });
 
-test("uses the deterministic provider when OpenAI credentials are unavailable", () => {
-  const originalWarn = console.warn;
-  console.warn = () => undefined;
-
-  try {
-    const provider = createMoodInterpretationProvider({
-      selection: "openai",
-      apiKey: undefined,
-    });
-    assert.equal(provider.kind, "deterministic");
-  } finally {
-    console.warn = originalWarn;
-  }
+test("mood interpretation always uses the local deterministic provider", () => {
+  const provider = createMoodInterpretationProvider();
+  assert.equal(provider.kind, "deterministic");
 });
 
 test("marks low-confidence provider output ambiguous", async () => {

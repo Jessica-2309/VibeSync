@@ -57,8 +57,8 @@ Response `data` contains `originalQuery`, `interpretedMood`, `playlistTitle`,
 `tracks`, and `rankingMetadata`. Track entries are actual catalog rows and
 include `semanticSimilarityScore`, `rankingScore`, `matchScore`, `position`,
 `scoreBreakdown`, `metadataMatches`, and a signal-grounded `explanation`.
-`semanticEmbeddings: false` means local lexical vectors were used and the
-similarity is not semantic.
+`semanticEmbeddings` is true when the local Transformers.js semantic model is
+used to compare query and catalog vectors.
 
 ### `POST /api/recommendations/journey`
 

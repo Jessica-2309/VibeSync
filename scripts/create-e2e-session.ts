@@ -33,11 +33,10 @@ if (
   !process.env.AUTH_OIDC_CLIENT_ID ||
   !process.env.AUTH_OIDC_CLIENT_SECRET ||
   !process.env.UPSTASH_REDIS_REST_URL ||
-  !process.env.UPSTASH_REDIS_REST_TOKEN ||
-  !process.env.OPENAI_API_KEY
+  !process.env.UPSTASH_REDIS_REST_TOKEN
 ) {
   throw new Error(
-    "A full E2E session requires Auth.js OIDC, Upstash, and OpenAI configuration.",
+    "A full E2E session requires Auth.js OIDC and Upstash configuration.",
   );
 }
 

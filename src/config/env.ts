@@ -23,10 +23,6 @@ const envSchema = z.object({
       "Must be a PostgreSQL connection URL.",
     )
     .optional(),
-  OPENAI_API_KEY: z.string().trim().min(1).optional(),
-  EMBEDDING_PROVIDER: z.enum(["openai", "local-lexical"]).optional(),
-  MOOD_INTERPRETATION_PROVIDER: z.enum(["openai", "deterministic"]).optional(),
-  OPENAI_MOOD_MODEL: z.string().trim().min(1).optional(),
   AUTH_SECRET: z.string().trim().min(32).optional(),
   AUTH_OIDC_ISSUER: oidcIssuerSchema.optional(),
   AUTH_OIDC_CLIENT_ID: z.string().trim().min(1).optional(),

@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
-import { APIError } from "openai";
 import {
   ApiError,
   handleApiRequest,
@@ -13,7 +12,6 @@ import {
   getRateLimitStatus,
 } from "@/lib/api/rate-limit";
 import { env } from "@/config/env";
-import { EmbeddingProviderConfigurationError } from "@/services/embeddings/embedding-provider-factory";
 
 function setNodeEnv(value: string | undefined): void {
   if (value === undefined) Reflect.deleteProperty(process.env, "NODE_ENV");
@@ -94,41 +92,18 @@ test("central handler returns a consistent error envelope and request id", async
   assert.equal(body.error.message, "Query is invalid.");
 });
 
-test("central handler exposes missing embedding configuration without leaking internals", async () => {
+test("central handler masks unexpected local model errors", async () => {
   const response = await handleApiRequest(
     new Request("http://localhost/api/recommendations", { method: "POST" }),
     async () => {
-      throw new EmbeddingProviderConfigurationError(
-        "OPENAI_API_KEY is required for the OpenAI embedding provider.",
-      );
+      throw new Error("local model cache path must not be exposed");
     },
   );
   const body = await response.json();
 
-  assert.equal(response.status, 503);
-  assert.equal(body.error.code, "EMBEDDING_PROVIDER_UNAVAILABLE");
-  assert.match(body.error.message, /OPENAI_API_KEY/);
-});
-
-test("central handler surfaces OpenAI quota failures without exposing provider messages", async () => {
-  const error = new APIError(
-    429,
-    { type: "insufficient_quota", code: "credit_balance_exhausted" },
-    "provider response must not be exposed",
-    new Headers(),
-  );
-  const response = await handleApiRequest(
-    new Request("http://localhost/api/recommendations", { method: "POST" }),
-    async () => {
-      throw error;
-    },
-  );
-  const body = await response.json();
-
-  assert.equal(response.status, 503);
-  assert.equal(body.error.code, "OPENAI_QUOTA_OR_RATE_LIMIT");
-  assert.match(body.error.message, /Check OpenAI billing/);
-  assert.doesNotMatch(JSON.stringify(body), /provider response must not be exposed/);
+  assert.equal(response.status, 500);
+  assert.equal(body.error.code, "INTERNAL_ERROR");
+  assert.doesNotMatch(JSON.stringify(body), /local model cache path/);
 });
 
 test("request timeout returns 504 and aborts in-flight work", async () => {

@@ -28,9 +28,8 @@ test("recommendation page shows a clear service error and no fake tracks", async
       contentType: "application/json",
       body: JSON.stringify({
         error: {
-          code: "OPENAI_QUOTA_OR_RATE_LIMIT",
-          message:
-            "OpenAI quota or rate limits are currently preventing recommendations. Check OpenAI billing and rate limits.",
+          code: "LOCAL_MODEL_UNAVAILABLE",
+          message: "The local recommendation model is temporarily unavailable.",
         },
         requestId: "7d75ddf8-b1e7-48aa-85cd-58852660f032",
       }),
@@ -42,7 +41,7 @@ test("recommendation page shows a clear service error and no fake tracks", async
     page.getByRole("heading", { name: "We couldn’t find your mix" }),
   ).toBeVisible();
   await expect(
-    page.getByText(/Check OpenAI billing and rate limits/),
+    page.getByText(/local recommendation model is temporarily unavailable/),
   ).toBeVisible();
   await expect(page.getByRole("button", { name: "Save playlist" })).toHaveCount(
     0,
