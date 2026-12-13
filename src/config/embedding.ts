@@ -7,7 +7,5 @@ export const embeddingConfig = {
   model: EMBEDDING_MODEL,
   dimensions: EMBEDDING_DIMENSIONS,
   batchSize: 64,
-  maxApiRetries: 5,
-  apiTimeoutMs: 60_000,
-  localLexicalModel: "vibesync-local-lexical-v1",
+  dtype: "q8",
 } as const;

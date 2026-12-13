@@ -8,6 +8,7 @@ export type SimilarTrack = Pick<
   | "album"
   | "genre"
   | "duration"
+  | "tags"
   | "moodTags"
   | "energyLevel"
   | "valence"

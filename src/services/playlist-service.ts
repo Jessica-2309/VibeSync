@@ -18,6 +18,7 @@ export class PlaylistValidationError extends Error {
 
 export function createPlaylist(
   input: CreatePlaylistInput,
+  userId: string,
 ): Promise<PlaylistWithTracks> {
   const trackIds = input.tracks.map(({ trackId }) => trackId);
   const positions = input.tracks.map(({ position }) => position);
@@ -37,28 +38,31 @@ export function createPlaylist(
     );
   }
 
-  return createPlaylistRecord(input);
+  return createPlaylistRecord(input, userId);
 }
 
 export function getPlaylistById(
   id: string,
+  userId: string,
 ): Promise<PlaylistWithTracks | null> {
-  return findPlaylistById(id);
+  return findPlaylistById(id, userId);
 }
 
 export function getPlaylists(
+  userId: string,
   page: number,
   pageSize: number,
 ) {
-  return listPlaylistRecords((page - 1) * pageSize, pageSize);
+  return listPlaylistRecords(userId, (page - 1) * pageSize, pageSize);
 }
 
 export async function updatePlaylist(
   id: string,
+  userId: string,
   input: PlaylistUpdateData,
 ): Promise<PlaylistWithTracks | null> {
   if (input.tracks) {
-    const playlist = await findPlaylistById(id);
+    const playlist = await findPlaylistById(id, userId);
     if (!playlist) {
       return null;
     }
@@ -89,11 +93,11 @@ export async function updatePlaylist(
     }
   }
 
-  return updatePlaylistRecord(id, input);
+  return updatePlaylistRecord(id, userId, input);
 }
 
-export function removePlaylist(id: string): Promise<boolean> {
-  return deletePlaylistRecord(id);
+export function removePlaylist(id: string, userId: string): Promise<boolean> {
+  return deletePlaylistRecord(id, userId);
 }
 
 export { type PlaylistUpdateData };

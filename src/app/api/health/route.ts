@@ -1,10 +1,25 @@
 import { handleApiRequest } from "@/lib/api/handler";
+import {
+  authConfigurationReady,
+  isLocalDevelopmentAuthEnabled,
+} from "@/lib/auth";
+import { getRateLimitStatus } from "@/lib/api/rate-limit";
 import { getEmbeddingProviderHealth } from "@/services/embeddings/embedding-health-service";
 import { inspectDatabaseHealth } from "@/services/database-health-service";
 
 export async function GET(request: Request) {
   return handleApiRequest(request, async () => {
     const embeddingProvider = getEmbeddingProviderHealth();
+    const authentication = {
+      status: isLocalDevelopmentAuthEnabled()
+        ? "development-fallback"
+        : authConfigurationReady
+          ? "configured"
+          : "unavailable",
+    } as const;
+    const rateLimiter = {
+      status: getRateLimitStatus(),
+    } as const;
     let database:
       | { status: "ok"; databaseName: string }
       | { status: "unavailable"; databaseName: null } = {
@@ -30,10 +45,15 @@ export async function GET(request: Request) {
 
     const infrastructureAvailable =
       database.status === "ok" && pgvector.status === "ok";
-    const providerAvailable = embeddingProvider.status !== "unconfigured";
+    const securityAvailable =
+      authentication.status !== "unavailable" &&
+      rateLimiter.status !== "unavailable";
+    const developmentFallback =
+      authentication.status === "development-fallback" ||
+      rateLimiter.status === "development-fallback";
     const status =
-      infrastructureAvailable && providerAvailable
-        ? embeddingProvider.status === "fallback"
+      infrastructureAvailable && securityAvailable
+        ? developmentFallback
           ? "degraded"
           : "ok"
         : "unhealthy";
@@ -46,9 +66,12 @@ export async function GET(request: Request) {
           database,
           pgvector,
           embeddingProvider,
+          authentication,
+          rateLimiter,
         },
       },
-      status: infrastructureAvailable && providerAvailable ? 200 : 503,
+      status:
+        infrastructureAvailable && securityAvailable ? 200 : 503,
     };
   });
 }

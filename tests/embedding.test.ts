@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { EMBEDDING_DIMENSIONS } from "@/constants/embedding";
 import { EmbeddingService } from "@/services/embeddings/embedding-service";
-import { LocalLexicalEmbeddingProvider } from "@/services/embeddings/local-lexical-embedding-provider";
 import { createEmbeddingProvider } from "@/services/embeddings/embedding-provider-factory";
+import { TransformersEmbeddingProvider } from "@/services/embeddings/transformers-embedding-provider";
 import {
   createTrackEmbeddingDocument,
   TrackEmbeddingService,
@@ -19,6 +19,7 @@ const track: TrackEmbeddingSource = {
   genre: "Ambient",
   releaseYear: 2020,
   duration: 182,
+  tags: ["ambient", "piano"],
   moodTags: [],
   energyLevel: 0.24,
   valence: null,
@@ -40,6 +41,7 @@ test("track document includes actual metadata and omits unavailable fields", () 
 
   assert.match(document, /Track: Quiet Harbour/);
   assert.match(document, /Genre: Ambient/);
+  assert.match(document, /Catalog tags: ambient, piano/);
   assert.match(document, /Measured energy \(0-1\): 0\.24/);
   assert.doesNotMatch(document, /Mood tags:/);
   assert.doesNotMatch(document, /Measured valence/);
@@ -89,45 +91,39 @@ test("embedding service rejects mismatched provider dimensions", () => {
     () =>
       new EmbeddingService({
         model: "wrong-dimensions",
-        dimensions: 384,
+        dimensions: EMBEDDING_DIMENSIONS + 1,
         isSemantic: true,
         async embed() {
           return [];
         },
       }),
-    /database requires 1536\./,
+    /database requires 384\./,
   );
 });
 
-test("development fallback is deterministic, lexical, and explicitly non-semantic", async () => {
-  const provider = new LocalLexicalEmbeddingProvider();
+test("local Transformers.js embeddings are semantic, 384-dimensional, and normalized", async () => {
+  const provider = new TransformersEmbeddingProvider();
   const embeddings = new EmbeddingService(provider);
   const [first, related, unrelated] = await embeddings.embedTexts([
-    "ambient peaceful instrumental music",
-    "peaceful ambient instrumental track",
-    "fast distorted electric guitar",
+    "A peaceful rainy evening with gentle ambient piano.",
+    "Calm instrumental music for a quiet night in the rain.",
+    "Fast, aggressive electronic dance music for a workout.",
   ]);
 
-  assert.equal(provider.isSemantic, false);
+  assert.equal(provider.isSemantic, true);
   assert.equal(first.length, EMBEDDING_DIMENSIONS);
+  assert.ok(Math.abs(Math.sqrt(cosineSimilarity(first, first)) - 1) < 1e-5);
   assert.ok(cosineSimilarity(first, related) > cosineSimilarity(first, unrelated));
   const query = await embeddings.embedQuery("ambient peaceful instrumental music");
   assert.equal(query.model, provider.model);
   assert.equal(query.dimensions, EMBEDDING_DIMENSIONS);
-  assert.equal(query.semantic, false);
-  assert.deepEqual(query.vector, first);
-  assert.deepEqual(
-    first,
-    (await embeddings.embedTexts(["ambient peaceful instrumental music"]))[0],
-  );
+  assert.equal(query.semantic, true);
+  assert.ok(Math.abs(Math.sqrt(cosineSimilarity(query.vector, query.vector)) - 1) < 1e-5);
 });
 
-test("missing API credentials select the development fallback, never production", () => {
-  const provider = createEmbeddingProvider({ isProduction: false });
-  assert.ok(provider instanceof LocalLexicalEmbeddingProvider);
-  assert.equal(provider.isSemantic, false);
-  assert.throws(
-    () => createEmbeddingProvider({ isProduction: true }),
-    /OPENAI_API_KEY is required/,
-  );
+test("the embedding provider is local and semantic in every environment", () => {
+  const provider = createEmbeddingProvider();
+  assert.ok(provider instanceof TransformersEmbeddingProvider);
+  assert.equal(provider.isSemantic, true);
+  assert.equal(createEmbeddingProvider().model, provider.model);
 });

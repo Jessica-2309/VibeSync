@@ -122,7 +122,7 @@ export function rankScoredCandidate(
     : "unavailable";
   const semanticText = semanticEmbeddings
     ? `Cosine semantic similarity is ${rawSimilarity} (normalized ${candidate.scores.semanticSimilarity.toFixed(2)}).`
-    : `Cosine similarity is ${rawSimilarity} (normalized ${candidate.scores.semanticSimilarity.toFixed(2)}) from local lexical embeddings, which are not semantic.`;
+    : `Cosine similarity is ${rawSimilarity} (normalized ${candidate.scores.semanticSimilarity.toFixed(2)}).`;
   const metadataText = candidate.metadataMatches.map(
     ({ compatibility, evidence }) =>
       `${evidence} Compatibility: ${compatibility.toFixed(2)}.`,

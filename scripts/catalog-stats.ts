@@ -1,4 +1,4 @@
-import "dotenv/config";
+import "./load-local-env";
 import { getDatabaseClient } from "@/lib/db/client";
 
 async function main() {
@@ -6,6 +6,8 @@ async function main() {
   try {
     const [
       totalTracks,
+      tracksWithTags,
+      tracksWithEmbeddings,
       tracksWithFeatures,
       tracksWithArtwork,
       tracksWithPreview,
@@ -14,6 +16,12 @@ async function main() {
       featureAverages,
     ] = await Promise.all([
       db.track.count(),
+      db.track.count({ where: { tags: { isEmpty: false } } }),
+      db.$queryRaw<Array<{ count: bigint }>>`
+        SELECT COUNT(*) AS count
+        FROM "Track"
+        WHERE "embedding" IS NOT NULL
+      `.then((rows) => (rows[0] ? Number(rows[0].count) : 0)),
       db.track.count({
         where: {
           OR: [
@@ -49,6 +57,8 @@ async function main() {
     ]);
 
     console.log(`Total tracks: ${totalTracks}`);
+    console.log(`Tracks with source tags: ${tracksWithTags}`);
+    console.log(`Tracks with stored embeddings: ${tracksWithEmbeddings}`);
     console.log(`Tracks with measured audio features: ${tracksWithFeatures}`);
     console.log(`Tracks with artwork URLs: ${tracksWithArtwork}`);
     console.log(`Tracks with preview URLs: ${tracksWithPreview}`);

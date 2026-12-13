@@ -4,6 +4,7 @@ import { Clock3, ExternalLink, Headphones, Heart, X } from "lucide-react";
 import type { RankedTrack } from "@/types/recommendation";
 import { Artwork } from "@/components/music/artwork";
 import { Button } from "@/components/ui/button";
+import { safeHttpUrl } from "@/utils/url";
 
 type TrackRowProps = {
   track: RankedTrack;
@@ -22,6 +23,8 @@ function signalLabel(value: number | null): string {
 }
 
 export function TrackRow({ track, index, onRemove, journeyPhase }: TrackRowProps) {
+  const previewUrl = safeHttpUrl(track.previewUrl);
+  const externalUrl = safeHttpUrl(track.externalUrl);
   const signals: Array<[string, number | null]> = [
     ["Semantic match", track.scoreBreakdown.semanticSimilarity],
     ["Mood compatibility", track.scoreBreakdown.moodCompatibility],
@@ -45,7 +48,7 @@ export function TrackRow({ track, index, onRemove, journeyPhase }: TrackRowProps
           <h3 className="truncate text-sm font-semibold text-white sm:text-base">
             {track.title}
           </h3>
-          {track.previewUrl && (
+          {previewUrl && (
             <span className="inline-flex items-center gap-1 rounded-full bg-violet-400/10 px-2 py-0.5 text-[10px] font-medium text-violet-200">
               <Headphones className="size-3" /> Preview
             </span>
@@ -65,22 +68,22 @@ export function TrackRow({ track, index, onRemove, journeyPhase }: TrackRowProps
           <span className="inline-flex items-center gap-1">
             <Clock3 className="size-3" /> {durationLabel(track.duration)}
           </span>
-          {track.previewUrl ? (
+          {previewUrl ? (
             <audio
               aria-label={`Preview ${track.title} by ${track.artist}`}
               className="h-7 max-w-[190px] accent-violet-400"
               controls
               preload="none"
-              src={track.previewUrl}
+              src={previewUrl}
             />
           ) : (
             <span className="text-[11px] text-white/30">Preview unavailable</span>
           )}
-          {track.externalUrl && (
+          {externalUrl && (
             <a
               aria-label={`Open ${track.title} on its music source`}
               className="inline-flex items-center gap-1 text-[11px] text-violet-200/75 transition hover:text-violet-100 focus-visible:outline-2 focus-visible:outline-violet-300"
-              href={track.externalUrl}
+              href={externalUrl}
               rel="noreferrer"
               target="_blank"
             >

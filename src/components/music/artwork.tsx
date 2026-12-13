@@ -1,4 +1,5 @@
 import { AudioLines } from "lucide-react";
+import { safeHttpUrl } from "@/utils/url";
 
 type ArtworkProps = {
   title: string;
@@ -16,17 +17,7 @@ const palettes = [
 ];
 
 export function Artwork({ title, url, className = "", compact = false }: ArtworkProps) {
-  let safeUrl: string | null = null;
-  if (url) {
-    try {
-      const parsed = new URL(url);
-      if (parsed.protocol === "https:" || parsed.protocol === "http:") {
-        safeUrl = parsed.toString();
-      }
-    } catch {
-      safeUrl = null;
-    }
-  }
+  const safeUrl = safeHttpUrl(url);
   const palette =
     palettes[Array.from(title).reduce((sum, char) => sum + char.charCodeAt(0), 0) % palettes.length];
 

@@ -1,12 +1,23 @@
 import Link from "next/link";
 import { AudioLines, BookOpenText, Library } from "lucide-react";
 import type { ReactNode } from "react";
+import {
+  auth,
+  authConfigurationReady,
+  isLocalDevelopmentAuthEnabled,
+  signIn,
+  signOut,
+} from "@/lib/auth";
 
 type AppShellProps = {
   children: ReactNode;
 };
 
-export function AppShell({ children }: AppShellProps) {
+export async function AppShell({ children }: AppShellProps) {
+  const localDevelopment = isLocalDevelopmentAuthEnabled();
+  const session =
+    !localDevelopment && authConfigurationReady ? await auth() : null;
+
   return (
     <>
       <header className="sticky top-0 z-10 border-b border-white/[0.06] bg-background/85 backdrop-blur-xl">
@@ -49,12 +60,54 @@ export function AppShell({ children }: AppShellProps) {
               <span className="hidden md:inline">How it works</span>
             </Link>
           </nav>
-          <Link
-            className="hidden rounded-full border border-white/10 px-4 py-2 text-xs font-medium text-white/70 transition hover:border-violet-300/40 hover:text-white sm:inline-flex"
-            href="/#mood-query"
-          >
-            Find your vibe
-          </Link>
+          <div className="flex items-center gap-2">
+            {localDevelopment ? (
+              <span className="text-[11px] text-violet-100/60 sm:text-xs">
+                Local development
+              </span>
+            ) : session ? (
+              <form
+                action={async () => {
+                  "use server";
+                  await signOut({ redirectTo: "/" });
+                }}
+              >
+                <button
+                  className="rounded-full border border-white/10 px-3 py-2 text-xs font-medium text-white/70 transition hover:border-violet-300/40 hover:text-white sm:px-4"
+                  type="submit"
+                >
+                  Sign out
+                </button>
+              </form>
+            ) : authConfigurationReady ? (
+              <form
+                action={async () => {
+                  "use server";
+                  await signIn("vibesync-oidc", { redirectTo: "/" });
+                }}
+              >
+                <button
+                  className="rounded-full border border-violet-300/25 bg-violet-300/[0.08] px-3 py-2 text-xs font-medium text-violet-100 transition hover:border-violet-300/50 sm:px-4"
+                  type="submit"
+                >
+                  Sign in
+                </button>
+              </form>
+            ) : (
+              <span
+                className="hidden text-[11px] text-amber-100/60 sm:inline"
+                title="Configure OIDC, Auth.js, and database settings to sign in."
+              >
+                Sign-in setup required
+              </span>
+            )}
+            <Link
+              className="hidden rounded-full border border-white/10 px-4 py-2 text-xs font-medium text-white/70 transition hover:border-violet-300/40 hover:text-white sm:inline-flex"
+              href="/#mood-query"
+            >
+              Find your vibe
+            </Link>
+          </div>
         </div>
       </header>
       {children}

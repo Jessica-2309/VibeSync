@@ -4,7 +4,7 @@ import { z } from "zod";
 import { recommendationConfig, resolveRankingWeights } from "@/config/recommendation";
 import { CatalogTrackSchema, FmaSampleManifestSchema } from "@/lib/catalog/schema";
 import { EmbeddingService } from "@/services/embeddings/embedding-service";
-import { LocalLexicalEmbeddingProvider } from "@/services/embeddings/local-lexical-embedding-provider";
+import { createEmbeddingProvider } from "@/services/embeddings/embedding-provider-factory";
 import { createTrackEmbeddingDocument } from "@/services/embeddings/track-embedding-service";
 import { DeterministicMoodInterpretationProvider } from "@/services/mood/deterministic-mood-interpretation-provider";
 import { rankTracks } from "@/services/recommendation/ranking-engine";
@@ -95,6 +95,7 @@ async function main(): Promise<void> {
     album: record.album,
     genre: record.genre,
     duration: record.duration,
+    tags: record.tags,
     moodTags: record.moodTags,
     energyLevel: record.energyLevel,
     valence: record.valence,
@@ -108,7 +109,7 @@ async function main(): Promise<void> {
     previewUrl: record.previewUrl,
     similarity: 0,
   }));
-  const embeddings = new EmbeddingService(new LocalLexicalEmbeddingProvider());
+  const embeddings = new EmbeddingService(createEmbeddingProvider());
   const trackDocuments = tracks.map((track, index) =>
     createTrackEmbeddingDocument({
       ...track,
@@ -244,7 +245,7 @@ async function main(): Promise<void> {
     "## Method and limitations",
     "",
     `- Tracks are loaded and validated from \`data/sample/fma-sample.json\`; no catalog records or metadata are fabricated.`,
-    `- The same ${embeddings.dimensions}-dimensional local lexical embedding provider is used for track documents and user queries. Its cosine similarity is **not semantic** and is only an offline plumbing check.`,
+    `- The same ${embeddings.dimensions}-dimensional ${escapeCell(embeddings.model)} model is used for track documents and user queries with mean pooling and normalization.`,
     `- Candidates are retrieved by in-memory cosine similarity, not PostgreSQL/pgvector. The evaluation runs without a database or third-party API.`,
     `- This FMA metadata sample declares ${manifest.metadataLicense}; individual track license fields vary and are retained in the source dataset. The report lists sample titles/artists for identification.`,
     `- Sample metadata coverage: mood tags ${metadataCoverage.moodTags}/${records.length}; measured energy ${metadataCoverage.energy}/${records.length}; measured valence ${metadataCoverage.valence}/${records.length}; genre ${metadataCoverage.genre}/${records.length}. Empty mood tags and missing measurements remain unavailable rather than inferred.`,
@@ -268,7 +269,7 @@ async function main(): Promise<void> {
     "",
     "## Interpretation",
     "",
-    "The sample is adequate for exercising retrieval, metadata-aware reranking, query variation, playlist selection, and grounded explanations. Its 0% mood-tag coverage prevents direct validation of explicit mood-tag matches, and its small size limits diversity testing. Local lexical vectors are deliberately not presented as semantic retrieval quality. A production-quality relevance assessment requires a populated PostgreSQL/pgvector catalog with the configured semantic embedding provider, plus human-labeled query-to-track judgments.",
+    "The sample is adequate for exercising semantic retrieval, metadata-aware reranking, query variation, playlist selection, and grounded explanations. Its 0% mood-tag coverage prevents direct validation of explicit mood-tag matches, and its small size limits diversity testing. The metadata-fit comparison is not a substitute for human-labeled relevance judgments.",
     "",
   ].join("\n");
   const reportDirectory = join(process.cwd(), "reports");

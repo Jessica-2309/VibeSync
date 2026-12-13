@@ -76,6 +76,13 @@ function asApiError(error: unknown): ApiError {
     if (error.code === "P2024") {
       return new ApiError(503, "DATABASE_UNAVAILABLE", "Database capacity is temporarily unavailable.");
     }
+    if (error.code === "P2021" || error.code === "P2022") {
+      return new ApiError(
+        503,
+        "DATABASE_SCHEMA_UNAVAILABLE",
+        "Database migrations are missing or out of date. Run npm run db:migrate.",
+      );
+    }
   }
   if (error instanceof Prisma.PrismaClientInitializationError) {
     return new ApiError(503, "DATABASE_UNAVAILABLE", "Database is temporarily unavailable.");
