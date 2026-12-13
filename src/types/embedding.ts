@@ -6,6 +6,7 @@ export type TrackEmbeddingSource = {
   genre: string | null;
   releaseYear: number | null;
   duration: number | null;
+  tags: string[];
   moodTags: string[];
   energyLevel: number | null;
   valence: number | null;

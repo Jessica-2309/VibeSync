@@ -19,6 +19,7 @@ const track: TrackEmbeddingSource = {
   genre: "Ambient",
   releaseYear: 2020,
   duration: 182,
+  tags: ["ambient", "piano"],
   moodTags: [],
   energyLevel: 0.24,
   valence: null,
@@ -40,6 +41,7 @@ test("track document includes actual metadata and omits unavailable fields", () 
 
   assert.match(document, /Track: Quiet Harbour/);
   assert.match(document, /Genre: Ambient/);
+  assert.match(document, /Catalog tags: ambient, piano/);
   assert.match(document, /Measured energy \(0-1\): 0\.24/);
   assert.doesNotMatch(document, /Mood tags:/);
   assert.doesNotMatch(document, /Measured valence/);
@@ -126,6 +128,14 @@ test("missing API credentials select the development fallback, never production"
   const provider = createEmbeddingProvider({ isProduction: false });
   assert.ok(provider instanceof LocalLexicalEmbeddingProvider);
   assert.equal(provider.isSemantic, false);
+  assert.throws(
+    () =>
+      createEmbeddingProvider({
+        selection: "openai",
+        isProduction: false,
+      }),
+    /OPENAI_API_KEY is required/,
+  );
   assert.throws(
     () => createEmbeddingProvider({ isProduction: true }),
     /OPENAI_API_KEY is required/,

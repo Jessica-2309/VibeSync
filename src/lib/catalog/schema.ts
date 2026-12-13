@@ -25,6 +25,7 @@ export const CatalogTrackSchema = z.object({
   genre: z.string().trim().max(255).nullable().default(null),
   releaseYear: z.number().int().min(1000).max(9999).nullable().default(null),
   duration: z.number().int().positive().nullable().default(null),
+  tags: z.array(z.string().trim().min(1).max(100)).max(100).default([]),
   moodTags: z.array(z.string().trim().min(1).max(100)).default([]),
   energyLevel: nullableFeature,
   valence: nullableFeature,
@@ -44,6 +45,9 @@ export const FmaSampleManifestSchema = z.object({
   label: z.literal("VibeSync local development sample"),
   source: z.literal("Free Music Archive"),
   metadataLicense: z.literal("CC BY 4.0"),
+  attribution: z.string().trim().min(1),
+  sourceUrl: webUrl,
+  citation: z.string().trim().min(1),
   records: z.array(z.unknown()).min(1),
 });
 

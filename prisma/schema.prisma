@@ -15,6 +15,7 @@ model Track {
   genre              String?
   releaseYear        Int?
   duration           Int?
+  tags               String[]                     @default([])
   moodTags           String[]                     @default([])
   energyLevel        Float?
   valence            Float?

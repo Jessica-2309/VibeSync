@@ -3,6 +3,7 @@ import {
   findTrackEmbeddingBatch,
   storeTrackEmbeddings,
 } from "@/repositories/embedding-repository";
+import { summarizeError } from "@/lib/error-summary";
 import { EmbeddingService } from "@/services/embeddings/embedding-service";
 import { TrackEmbeddingService } from "@/services/embeddings/track-embedding-service";
 
@@ -60,8 +61,7 @@ export class BatchEmbeddingService {
           result.generated += stored;
         } catch (error) {
           console.error(
-            `[embeddings] Batch after track ${cursor ?? "(start)"} failed. Rerun the command to resume; committed vectors will be reused.`,
-            error,
+            `[embeddings] Batch after track ${cursor ?? "(start)"} failed (${summarizeError(error)}). Rerun the command to resume; committed vectors will be reused.`,
           );
           throw error;
         }

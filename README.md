@@ -136,7 +136,7 @@ embedding, authentication, and rate-limiter readiness;
 
 | Model | Purpose | Important constraints |
 | --- | --- | --- |
-| `Track` | Catalog metadata, measured audio fields, source/license attribution, embedding and cache metadata. | UUID primary key; unique `(title, artist, album)` and `(source, sourceId)`; `vector(1536)`; HNSW cosine index. |
+| `Track` | Catalog metadata, source tags, measured audio fields, source/license attribution, embedding and cache metadata. | UUID primary key; unique `(title, artist, album)` and `(source, sourceId)`; `vector(1536)`; HNSW cosine index. |
 | `Playlist` | Saved query, mood metadata, owner, title, description, timestamps. | UUID primary key; nullable owner for legacy records; owner/creation index. |
 | `PlaylistTrack` | Ordered track membership, match score, explanation. | UUID primary key; cascading foreign keys; unique `(playlistId, trackId)` and `(playlistId, position)`. |
 | `User`, `Account`, `Session`, `VerificationToken` | Auth.js OIDC identities and database sessions. | Standard Prisma adapter models; cascading foreign keys. |
@@ -178,7 +178,9 @@ creating the vector column and HNSW index.
 
 The catalog pipeline uses the offline Free Music Archive (FMA) metadata
 snapshot and remains metadata-only; it does not download audio or fabricate
-measured track characteristics. The checked-in development sample is available
+measured track characteristics. Generic source tags are stored separately from
+`moodTags`, which remain empty unless the source explicitly provides mood data.
+The checked-in 200-track development sample is available
 without a third-party music API. See [data/README.md](./data/README.md) for
 source comparison, licensing and attribution, field limitations, and
 acquisition instructions.
@@ -200,6 +202,12 @@ using an input-fingerprinted checkpoint under ignored `data/state/`. It imports
 metadata only; it retains per-track license labels and leaves unavailable mood,
 artwork, external-track, and preview data unset.
 
+To regenerate the curated sample after acquiring the official metadata, run
+`npm run catalog:sample:build`. It selects 200 unique records with attribution,
+share-alike, CC0, or public-domain recording labels and excludes noncommercial,
+no-derivatives, and unclear labels. See [`data/README.md`](./data/README.md)
+for the source citation and license details.
+
 ## Embeddings
 
 The semantic provider is OpenAI `text-embedding-3-small`: its default 1,536
@@ -220,9 +228,9 @@ enabled in production. Its model ID is stored with each vector; searches only
 compare vectors made by the same model. Add a key and rerun generation to
 replace fallback vectors.
 
-Track documents contain only available title, artist, album, genre, year, mood
-tags, duration, popularity, and measured acoustic/audio fields. Missing values
-are omitted, and no mood or atmosphere labels are inferred. SHA-256 input hashes
+Track documents contain only available title, artist, album, genre, year,
+source tags, mood tags, duration, popularity, and measured acoustic/audio
+fields. Missing values are omitted, and no mood or atmosphere labels are inferred. SHA-256 input hashes
 and model IDs are stored beside the pgvector value so unchanged tracks are
 cached while metadata or model changes trigger re-embedding.
 

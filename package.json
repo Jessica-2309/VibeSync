@@ -21,6 +21,7 @@
     "db:studio": "prisma studio",
     "auth:e2e-session": "tsx scripts/create-e2e-session.ts",
     "catalog:acquire:fma": "python scripts/acquire-fma-metadata.py",
+    "catalog:sample:build": "tsx scripts/build-fma-sample.ts",
     "catalog:import": "tsx scripts/import-catalog.ts",
     "catalog:import:sample": "tsx scripts/import-catalog.ts --sample",
     "catalog:validate": "tsx scripts/validate-catalog.ts",
@@ -29,7 +30,7 @@
     "catalog:duplicates:sample": "tsx scripts/check-duplicates.ts --sample",
     "catalog:stats": "tsx scripts/catalog-stats.ts",
     "embeddings:generate": "tsx scripts/generate-embeddings.ts",
-    "test": "tsx --test tests/catalog-schema.test.ts tests/csv.test.ts tests/embedding.test.ts tests/mood-interpretation.test.ts tests/ranking-engine.test.ts tests/recommendation-scenarios.test.ts tests/mood-journey.test.ts tests/api-support.test.ts tests/api.integration.test.ts",
+    "test": "tsx --test tests/catalog-schema.test.ts tests/catalog-import.test.ts tests/csv.test.ts tests/embedding.test.ts tests/mood-interpretation.test.ts tests/ranking-engine.test.ts tests/recommendation-scenarios.test.ts tests/mood-journey.test.ts tests/api-support.test.ts tests/api.integration.test.ts",
     "recommendations:evaluate": "tsx scripts/evaluate-recommendations.ts"
   },
   "dependencies": {
