@@ -26,6 +26,8 @@ import {
 } from "@/lib/api-client";
 import { ToastViewport, useToast } from "@/components/ui/toast";
 import { z } from "zod";
+import { safeHttpUrl } from "@/utils/url";
+import { escapeCsvCell } from "@/utils/csv";
 
 const storedJourneySchema = z.object({
   kind: z.literal("mood-journey"),
@@ -70,7 +72,7 @@ function exportCsv(tracks: ApiPlaylistTrack[]) {
     ]),
   ];
   const csv = rows
-    .map((row) => row.map((field) => `"${field.replaceAll('"', '""')}"`).join(","))
+    .map((row) => row.map(escapeCsvCell).join(","))
     .join("\r\n");
   const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
   const url = URL.createObjectURL(blob);
@@ -332,44 +334,48 @@ export function PlaylistDetail({ playlistId }: PlaylistDetailProps) {
           </div>
         ) : (
           <ol className="mt-4">
-            {tracks.map(({ id, track, matchScore, explanation }, index) => (
-              <li className="grid grid-cols-[2rem_3.5rem_minmax(0,1fr)_auto] items-center gap-3 border-b border-white/[0.06] py-4 sm:grid-cols-[2.5rem_4rem_minmax(0,1fr)_auto] sm:gap-4" key={id}>
-                <span className="text-center font-mono text-xs text-white/35">{String(index + 1).padStart(2, "0")}</span>
-                <Artwork className="size-14 sm:size-16" title={track.title} url={track.artworkUrl} compact />
-                <div className="min-w-0">
-                  <h3 className="truncate text-sm font-semibold text-white sm:text-base">{track.title}</h3>
-                  <p className="mt-1 truncate text-sm text-white/55">{track.artist}</p>
-                  {track.genre && <p className="mt-1 text-xs text-white/35">{track.genre}</p>}
-                  {track.previewUrl ? (
-                    <audio aria-label={`Preview ${track.title} by ${track.artist}`} className="mt-2 h-7 max-w-[190px]" controls preload="none" src={track.previewUrl} />
-                  ) : (
-                    <p className="mt-2 text-[11px] text-white/30">Preview unavailable</p>
-                  )}
-                  {track.externalUrl && (
-                    <a
-                      className="mt-2 inline-flex items-center gap-1 text-xs text-violet-200/70 hover:text-violet-100 focus-visible:outline-2 focus-visible:outline-violet-300"
-                      href={track.externalUrl}
-                      rel="noreferrer"
-                      target="_blank"
-                    >
-                      Open music source <ExternalLink aria-hidden="true" className="size-3" />
-                    </a>
-                  )}
-                  {journeyPhaseByTrackId.has(track.id) && (
-                    <p className="mt-2 text-[10px] font-medium uppercase tracking-wide text-violet-200/50">
-                      {journeyPhaseByTrackId.get(track.id)} phase
-                    </p>
-                  )}
-                  {explanation && <p className="mt-2 line-clamp-2 text-xs leading-5 text-white/40">{explanation}</p>}
-                </div>
-                <div className="flex items-center gap-1">
-                  {matchScore !== null && <span className="mr-1 rounded-full border border-violet-300/15 bg-violet-300/[0.08] px-2.5 py-1 text-xs text-violet-100">{Math.round(matchScore * 100)}%</span>}
-                  <Button aria-label={`Move ${track.title} up`} disabled={index === 0} onClick={() => moveTrack(index, -1)} size="icon" variant="ghost"><ArrowUp className="size-4" /></Button>
-                  <Button aria-label={`Move ${track.title} down`} disabled={index === tracks.length - 1} onClick={() => moveTrack(index, 1)} size="icon" variant="ghost"><ArrowDown className="size-4" /></Button>
-                  <Button aria-label={`Remove ${track.title}`} className="text-white/45 hover:text-rose-200" onClick={() => { setTracks((current) => current.filter((item) => item.id !== id)); setSavedMessage(false); notify(`${track.title} removed. Save changes to persist.`); }} size="icon" variant="ghost"><Trash2 className="size-4" /></Button>
-                </div>
-              </li>
-            ))}
+            {tracks.map(({ id, track, matchScore, explanation }, index) => {
+              const previewUrl = safeHttpUrl(track.previewUrl);
+              const externalUrl = safeHttpUrl(track.externalUrl);
+              return (
+                <li className="grid grid-cols-[2rem_3.5rem_minmax(0,1fr)_auto] items-center gap-3 border-b border-white/[0.06] py-4 sm:grid-cols-[2.5rem_4rem_minmax(0,1fr)_auto] sm:gap-4" key={id}>
+                  <span className="text-center font-mono text-xs text-white/35">{String(index + 1).padStart(2, "0")}</span>
+                  <Artwork className="size-14 sm:size-16" title={track.title} url={track.artworkUrl} compact />
+                  <div className="min-w-0">
+                    <h3 className="truncate text-sm font-semibold text-white sm:text-base">{track.title}</h3>
+                    <p className="mt-1 truncate text-sm text-white/55">{track.artist}</p>
+                    {track.genre && <p className="mt-1 text-xs text-white/35">{track.genre}</p>}
+                    {previewUrl ? (
+                      <audio aria-label={`Preview ${track.title} by ${track.artist}`} className="mt-2 h-7 max-w-[190px]" controls preload="none" src={previewUrl} />
+                    ) : (
+                      <p className="mt-2 text-[11px] text-white/30">Preview unavailable</p>
+                    )}
+                    {externalUrl && (
+                      <a
+                        className="mt-2 inline-flex items-center gap-1 text-xs text-violet-200/70 hover:text-violet-100 focus-visible:outline-2 focus-visible:outline-violet-300"
+                        href={externalUrl}
+                        rel="noreferrer"
+                        target="_blank"
+                      >
+                        Open music source <ExternalLink aria-hidden="true" className="size-3" />
+                      </a>
+                    )}
+                    {journeyPhaseByTrackId.has(track.id) && (
+                      <p className="mt-2 text-[10px] font-medium uppercase tracking-wide text-violet-200/50">
+                        {journeyPhaseByTrackId.get(track.id)} phase
+                      </p>
+                    )}
+                    {explanation && <p className="mt-2 line-clamp-2 text-xs leading-5 text-white/40">{explanation}</p>}
+                  </div>
+                  <div className="flex items-center gap-1">
+                    {matchScore !== null && <span className="mr-1 rounded-full border border-violet-300/15 bg-violet-300/[0.08] px-2.5 py-1 text-xs text-violet-100">{Math.round(matchScore * 100)}%</span>}
+                    <Button aria-label={`Move ${track.title} up`} disabled={index === 0} onClick={() => moveTrack(index, -1)} size="icon" variant="ghost"><ArrowUp className="size-4" /></Button>
+                    <Button aria-label={`Move ${track.title} down`} disabled={index === tracks.length - 1} onClick={() => moveTrack(index, 1)} size="icon" variant="ghost"><ArrowDown className="size-4" /></Button>
+                    <Button aria-label={`Remove ${track.title}`} className="text-white/45 hover:text-rose-200" onClick={() => { setTracks((current) => current.filter((item) => item.id !== id)); setSavedMessage(false); notify(`${track.title} removed. Save changes to persist.`); }} size="icon" variant="ghost"><Trash2 className="size-4" /></Button>
+                  </div>
+                </li>
+              );
+            })}
           </ol>
         )}
       </section>

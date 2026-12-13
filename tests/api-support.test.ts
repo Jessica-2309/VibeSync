@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import test from "node:test";
 import {
   ApiError,
@@ -6,24 +7,74 @@ import {
   readJsonBody,
   type ApiResult,
 } from "@/lib/api/handler";
-import { enforceRecommendationRateLimit } from "@/lib/api/rate-limit";
+import {
+  enforceRecommendationRateLimit,
+  getRateLimitStatus,
+} from "@/lib/api/rate-limit";
+import { env } from "@/config/env";
+import { EmbeddingProviderConfigurationError } from "@/services/embeddings/embedding-provider-factory";
 
-test("rate limits expensive recommendation requests by client window", () => {
-  const clientIp = `192.0.2.${Math.floor(Math.random() * 200) + 1}`;
-  const request = new Request("http://localhost/api/recommendations", {
-    method: "POST",
-    headers: { "x-forwarded-for": clientIp },
-  });
+function setNodeEnv(value: string | undefined): void {
+  if (value === undefined) Reflect.deleteProperty(process.env, "NODE_ENV");
+  else Reflect.set(process.env, "NODE_ENV", value);
+}
 
-  for (let count = 0; count < 10; count += 1) {
-    assert.doesNotThrow(() => enforceRecommendationRateLimit(request));
+test("production rate limiting fails closed when shared credentials are missing", async () => {
+  const url = env.UPSTASH_REDIS_REST_URL;
+  const token = env.UPSTASH_REDIS_REST_TOKEN;
+  const nodeEnv = process.env.NODE_ENV;
+  setNodeEnv("production");
+  env.UPSTASH_REDIS_REST_URL = undefined;
+  env.UPSTASH_REDIS_REST_TOKEN = undefined;
+  try {
+    await assert.rejects(
+      enforceRecommendationRateLimit("verified-user-id"),
+      (error: unknown) =>
+        error instanceof ApiError &&
+        error.status === 503 &&
+        error.code === "RATE_LIMITER_UNAVAILABLE",
+    );
+  } finally {
+    env.UPSTASH_REDIS_REST_URL = url;
+    env.UPSTASH_REDIS_REST_TOKEN = token;
+    setNodeEnv(nodeEnv);
   }
-  assert.throws(
-    () => enforceRecommendationRateLimit(request),
+});
+
+test("development rate limiter uses its process-local fallback without Upstash", async () => {
+  const url = env.UPSTASH_REDIS_REST_URL;
+  const token = env.UPSTASH_REDIS_REST_TOKEN;
+  const nodeEnv = process.env.NODE_ENV;
+  setNodeEnv("development");
+  env.UPSTASH_REDIS_REST_URL = undefined;
+  env.UPSTASH_REDIS_REST_TOKEN = undefined;
+  try {
+    assert.equal(getRateLimitStatus(), "development-fallback");
+    const userId = `local-test-${randomUUID()}`;
+    for (let request = 0; request < 10; request += 1) {
+      await enforceRecommendationRateLimit(userId);
+    }
+    await assert.rejects(
+      enforceRecommendationRateLimit(userId),
+      (error: unknown) =>
+        error instanceof ApiError &&
+        error.status === 429 &&
+        error.code === "RATE_LIMITED",
+    );
+  } finally {
+    env.UPSTASH_REDIS_REST_URL = url;
+    env.UPSTASH_REDIS_REST_TOKEN = token;
+    setNodeEnv(nodeEnv);
+  }
+});
+
+test("shared rate limiter rejects an absent authenticated identity", async () => {
+  await assert.rejects(
+    enforceRecommendationRateLimit("  "),
     (error: unknown) =>
       error instanceof ApiError &&
-      error.status === 429 &&
-      error.code === "RATE_LIMITED",
+      error.status === 401 &&
+      error.code === "AUTHENTICATION_REQUIRED",
   );
 });
 
@@ -40,6 +91,22 @@ test("central handler returns a consistent error envelope and request id", async
   assert.equal(response.headers.get("x-request-id"), body.requestId);
   assert.equal(body.error.code, "INVALID_QUERY");
   assert.equal(body.error.message, "Query is invalid.");
+});
+
+test("central handler exposes missing embedding configuration without leaking internals", async () => {
+  const response = await handleApiRequest(
+    new Request("http://localhost/api/recommendations", { method: "POST" }),
+    async () => {
+      throw new EmbeddingProviderConfigurationError(
+        "OPENAI_API_KEY is required for the OpenAI embedding provider.",
+      );
+    },
+  );
+  const body = await response.json();
+
+  assert.equal(response.status, 503);
+  assert.equal(body.error.code, "EMBEDDING_PROVIDER_UNAVAILABLE");
+  assert.match(body.error.message, /OPENAI_API_KEY/);
 });
 
 test("request timeout returns 504 and aborts in-flight work", async () => {

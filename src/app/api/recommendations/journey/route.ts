@@ -2,6 +2,7 @@ import { z } from "zod";
 import { recommendationConfig } from "@/config/recommendation";
 import { ApiError, handleApiRequest, readJsonBody } from "@/lib/api/handler";
 import { enforceRecommendationRateLimit } from "@/lib/api/rate-limit";
+import { requireUserId } from "@/lib/auth/require-user";
 import { generateMoodJourney } from "@/services/recommendation/mood-journey-service";
 
 const requestSchema = z.object({
@@ -22,7 +23,8 @@ export async function POST(request: Request) {
   return handleApiRequest(
     request,
     async ({ signal }) => {
-      enforceRecommendationRateLimit(request);
+      const userId = await requireUserId();
+      await enforceRecommendationRateLimit(userId);
       const body = await readJsonBody(request);
       const parsed = requestSchema.safeParse(body);
       if (!parsed.success) {

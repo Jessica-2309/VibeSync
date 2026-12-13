@@ -9,6 +9,13 @@ export type EmbeddingProviderSettings = {
   isProduction: boolean;
 };
 
+export class EmbeddingProviderConfigurationError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "EmbeddingProviderConfigurationError";
+  }
+}
+
 export function createEmbeddingProvider(
   settings: EmbeddingProviderSettings = {
     apiKey: env.OPENAI_API_KEY,
@@ -18,7 +25,7 @@ export function createEmbeddingProvider(
 ): EmbeddingProvider {
   if (settings.selection === "local-lexical") {
     if (settings.isProduction) {
-      throw new Error(
+      throw new EmbeddingProviderConfigurationError(
         "The local lexical embedding fallback is development-only; configure OpenAI for production.",
       );
     }
@@ -30,7 +37,7 @@ export function createEmbeddingProvider(
 
   if (!settings.apiKey) {
     if (settings.selection === "openai" || settings.isProduction) {
-      throw new Error(
+      throw new EmbeddingProviderConfigurationError(
         "OPENAI_API_KEY is required for the OpenAI embedding provider.",
       );
     }
