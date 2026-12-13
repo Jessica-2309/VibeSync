@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { Prisma } from "@/generated/prisma/client";
 import { DatabaseConfigurationError } from "@/lib/db/client";
+import { EmbeddingProviderConfigurationError } from "@/services/embeddings/embedding-provider-factory";
 import { MoodInputValidationError } from "@/services/mood/mood-interpretation-service";
 
 export class ApiError extends Error {
@@ -60,6 +61,13 @@ function asApiError(error: unknown): ApiError {
   if (error instanceof DatabaseConfigurationError) {
     return new ApiError(503, "DATABASE_UNAVAILABLE", "Database is not configured.");
   }
+  if (error instanceof EmbeddingProviderConfigurationError) {
+    return new ApiError(
+      503,
+      "EMBEDDING_PROVIDER_UNAVAILABLE",
+      error.message,
+    );
+  }
   if (error instanceof z.ZodError) {
     return new ApiError(400, "VALIDATION_ERROR", "Request validation failed.", error.issues);
   }
@@ -75,6 +83,13 @@ function asApiError(error: unknown): ApiError {
     }
     if (error.code === "P2024") {
       return new ApiError(503, "DATABASE_UNAVAILABLE", "Database capacity is temporarily unavailable.");
+    }
+    if (error.code === "P2021" || error.code === "P2022") {
+      return new ApiError(
+        503,
+        "DATABASE_SCHEMA_UNAVAILABLE",
+        "Database migrations are missing or out of date. Run npm run db:migrate.",
+      );
     }
   }
   if (error instanceof Prisma.PrismaClientInitializationError) {

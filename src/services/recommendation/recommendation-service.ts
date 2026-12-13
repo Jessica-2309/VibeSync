@@ -1,6 +1,11 @@
 import type { MoodInterpretation } from "@/lib/mood/schema";
+import { recommendationConfig } from "@/config/recommendation";
 import { createMoodInterpretationService } from "@/services/mood/mood-interpretation-service-factory";
-import { rankTracks, type RankingMetadata, type RankedTrack } from "@/services/recommendation/ranking-engine";
+import {
+  rankTracks,
+  type RankingMetadata,
+  type RankedTrack,
+} from "@/services/recommendation/ranking-engine";
 import { searchTracksByText } from "@/services/track-service";
 
 export type RecommendationResult = {
@@ -27,10 +32,10 @@ function playlistTitle(profile: MoodInterpretation): string {
 
 export async function generateRecommendations(
   query: string,
-  limit: number,
+  limit: number = recommendationConfig.defaultPlaylistSize,
   options?: { signal?: AbortSignal },
 ): Promise<RecommendationResult> {
-  const candidateLimit = Math.min(100, Math.max(limit, limit * 4));
+  const candidateLimit = recommendationConfig.candidatePoolSize;
   const [mood, search] = await Promise.all([
     createMoodInterpretationService().interpret(query, options),
     searchTracksByText(query, candidateLimit, options),
@@ -41,6 +46,7 @@ export async function generateRecommendations(
     limit,
     embeddingModel: search.model,
     semanticEmbeddings: search.semantic,
+    candidatePoolSize: candidateLimit,
   });
 
   return {

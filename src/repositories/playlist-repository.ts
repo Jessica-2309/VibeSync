@@ -4,11 +4,18 @@ import { publicTrackSelect } from "@/repositories/track-repository";
 import type { CreatePlaylistInput } from "@/types/playlist";
 
 const playlistWithTracks = {
+  id: true,
+  title: true,
+  description: true,
+  originalMoodQuery: true,
+  interpretedMood: true,
+  createdAt: true,
+  updatedAt: true,
   tracks: {
     orderBy: { position: "asc" },
     include: { track: { select: publicTrackSelect } },
   },
-} satisfies Prisma.PlaylistInclude;
+} satisfies Prisma.PlaylistSelect;
 
 const playlistSummarySelect = {
   id: true,
@@ -22,7 +29,7 @@ const playlistSummarySelect = {
 } satisfies Prisma.PlaylistSelect;
 
 export type PlaylistWithTracks = Prisma.PlaylistGetPayload<{
-  include: typeof playlistWithTracks;
+  select: typeof playlistWithTracks;
 }>;
 
 export type PlaylistSummary = Prisma.PlaylistGetPayload<{
@@ -37,12 +44,14 @@ export type PlaylistUpdateData = {
 
 export function createPlaylist(
   input: CreatePlaylistInput,
+  userId: string,
 ): Promise<PlaylistWithTracks> {
   const { tracks, ...playlist } = input;
 
   return getDatabaseClient().playlist.create({
     data: {
       ...playlist,
+      user: { connect: { id: userId } },
       tracks: {
         create: tracks.map(({ trackId, ...playlistTrack }) => ({
           ...playlistTrack,
@@ -50,44 +59,48 @@ export function createPlaylist(
         })),
       },
     },
-    include: playlistWithTracks,
+    select: playlistWithTracks,
   });
 }
 
 export async function listPlaylists(
+  userId: string,
   skip: number,
   take: number,
 ): Promise<{ items: PlaylistSummary[]; total: number }> {
   const database = getDatabaseClient();
   const [items, total] = await database.$transaction([
     database.playlist.findMany({
+      where: { userId },
       select: playlistSummarySelect,
       orderBy: { createdAt: "desc" },
       skip,
       take,
     }),
-    database.playlist.count(),
+    database.playlist.count({ where: { userId } }),
   ]);
   return { items, total };
 }
 
 export function findPlaylistById(
   id: string,
+  userId: string,
 ): Promise<PlaylistWithTracks | null> {
-  return getDatabaseClient().playlist.findUnique({
-    where: { id },
-    include: playlistWithTracks,
+  return getDatabaseClient().playlist.findFirst({
+    where: { id, userId },
+    select: playlistWithTracks,
   });
 }
 
 export async function updatePlaylist(
   id: string,
+  userId: string,
   input: PlaylistUpdateData,
 ): Promise<PlaylistWithTracks | null> {
   const database = getDatabaseClient();
   return database.$transaction(async (transaction) => {
-    const existing = await transaction.playlist.findUnique({
-      where: { id },
+    const existing = await transaction.playlist.findFirst({
+      where: { id, userId },
       select: {
         id: true,
         tracks: { select: { trackId: true, position: true } },
@@ -98,6 +111,16 @@ export async function updatePlaylist(
     }
 
     if (input.tracks) {
+      const retainedTrackIds = input.tracks.map(({ trackId }) => trackId);
+      await transaction.playlistTrack.deleteMany({
+        where: {
+          playlistId: id,
+          ...(retainedTrackIds.length > 0
+            ? { trackId: { notIn: retainedTrackIds } }
+            : {}),
+        },
+      });
+
       const offset =
         Math.max(0, ...existing.tracks.map(({ position }) => position)) +
         existing.tracks.length +
@@ -117,8 +140,8 @@ export async function updatePlaylist(
     }
 
     if (input.title !== undefined || input.description !== undefined) {
-      await transaction.playlist.update({
-        where: { id },
+      await transaction.playlist.updateMany({
+        where: { id, userId },
         data: {
           ...(input.title === undefined ? {} : { title: input.title }),
           ...(input.description === undefined
@@ -128,16 +151,19 @@ export async function updatePlaylist(
       });
     }
 
-    return transaction.playlist.findUnique({
-      where: { id },
-      include: playlistWithTracks,
+    return transaction.playlist.findFirst({
+      where: { id, userId },
+      select: playlistWithTracks,
     });
   });
 }
 
-export async function deletePlaylist(id: string): Promise<boolean> {
+export async function deletePlaylist(
+  id: string,
+  userId: string,
+): Promise<boolean> {
   const result = await getDatabaseClient().playlist.deleteMany({
-    where: { id },
+    where: { id, userId },
   });
   return result.count > 0;
 }
