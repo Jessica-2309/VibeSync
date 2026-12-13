@@ -1,14 +1,14 @@
-import "dotenv/config";
+import "./load-local-env";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { Prisma } from "@/generated/prisma/client";
 import { z } from "zod";
 import {
   fingerprintDataset,
   readCatalogSource,
+  type CatalogSourceRow,
   type DatasetMode,
 } from "@/lib/catalog/dataset";
-import { CatalogTrackSchema } from "@/lib/catalog/schema";
+import { importCatalogBatch } from "@/lib/catalog/import-batch";
 import { getDatabaseClient } from "@/lib/db/client";
 
 const BATCH_SIZE = 500;
@@ -106,20 +106,29 @@ async function runImport() {
   let duplicates = checkpoint.duplicates;
   let invalid = checkpoint.invalid;
   let invalidDetailsPrinted = 0;
-  let batch: Prisma.TrackCreateManyInput[] = [];
+  let batch: CatalogSourceRow[] = [];
 
   async function commitBatch() {
-    if (sourceRowsInBatch === 0) {
+    if (batch.length === 0) {
       return;
     }
 
-    if (batch.length > 0) {
-      const result = await db.track.createMany({
-        data: batch,
+    const result = await importCatalogBatch(batch, async (records) => {
+      const insertedRows = await db.track.createMany({
+        data: records,
         skipDuplicates: true,
       });
-      inserted += result.count;
-      duplicates += batch.length - result.count;
+      return insertedRows.count;
+    });
+    inserted += result.inserted;
+    duplicates += result.duplicates;
+    invalid += result.invalid;
+    for (const row of result.invalidRows) {
+      if (invalidDetailsPrinted >= MAX_INVALID_DETAILS) {
+        break;
+      }
+      invalidDetailsPrinted += 1;
+      console.error(`Row ${row.rowNumber}: ${row.message}`);
     }
 
     rowsRead += sourceRowsInBatch;
@@ -146,20 +155,7 @@ async function runImport() {
       }
 
       sourceRowsInBatch += 1;
-      const parsed = CatalogTrackSchema.safeParse(row.value);
-      if (parsed.success) {
-        batch.push(parsed.data);
-      } else {
-        invalid += 1;
-        if (invalidDetailsPrinted < MAX_INVALID_DETAILS) {
-          invalidDetailsPrinted += 1;
-          console.error(
-            `Row ${row.rowNumber}: ${parsed.error.issues
-              .map((issue) => `${issue.path.join(".")}: ${issue.message}`)
-              .join("; ")}`,
-          );
-        }
-      }
+      batch.push(row);
 
       if (sourceRowsInBatch >= BATCH_SIZE) {
         await commitBatch();

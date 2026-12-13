@@ -19,6 +19,7 @@ function createTrack(id: string, overrides: Partial<SimilarTrack> = {}): Similar
     album: "Album",
     genre: null,
     duration: 180,
+    tags: [],
     moodTags: [],
     energyLevel: null,
     valence: null,

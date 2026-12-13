@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
+import { APIError } from "openai";
 import {
   ApiError,
   handleApiRequest,
@@ -107,6 +108,27 @@ test("central handler exposes missing embedding configuration without leaking in
   assert.equal(response.status, 503);
   assert.equal(body.error.code, "EMBEDDING_PROVIDER_UNAVAILABLE");
   assert.match(body.error.message, /OPENAI_API_KEY/);
+});
+
+test("central handler surfaces OpenAI quota failures without exposing provider messages", async () => {
+  const error = new APIError(
+    429,
+    { type: "insufficient_quota", code: "credit_balance_exhausted" },
+    "provider response must not be exposed",
+    new Headers(),
+  );
+  const response = await handleApiRequest(
+    new Request("http://localhost/api/recommendations", { method: "POST" }),
+    async () => {
+      throw error;
+    },
+  );
+  const body = await response.json();
+
+  assert.equal(response.status, 503);
+  assert.equal(body.error.code, "OPENAI_QUOTA_OR_RATE_LIMIT");
+  assert.match(body.error.message, /Check OpenAI billing/);
+  assert.doesNotMatch(JSON.stringify(body), /provider response must not be exposed/);
 });
 
 test("request timeout returns 504 and aborts in-flight work", async () => {
